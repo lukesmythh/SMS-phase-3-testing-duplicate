@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>SMS ZIP Importer</title>
+</head>
+<body>
+  <h2>SMS Phase 1 ZIP Importer</h2>
+
+  <input type="file" id="zipFile" accept=".zip">
+  <button id="importBtn">Import Project</button>
+
+  <pre id="output"></pre>
+
+  <script>
+    document.getElementById('importBtn').onclick = async () => {
+      const file = document.getElementById('zipFile').files[0];
+      const output = document.getElementById('output');
+
+      if (!file) {
+        output.textContent = 'Please select a ZIP file.';
+        return;
+      }
+
+      output.textContent = 'Importing project...';
+
+      try {
+        const url = location.origin;
+
+        const response = await fetch(url + '/import', {
+          method: 'POST',
+          body: file
+        });
+
+        output.textContent = await response.text();
+      } catch (error) {
+        output.textContent = 'Error: ' + error.message;
+      }
+    };
+  </script>
+</body>
+</html>

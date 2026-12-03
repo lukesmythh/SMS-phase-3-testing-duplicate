@@ -1,0 +1,648 @@
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background: #f4f6fb;
+  color: #253047;
+}
+
+.layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: #172554;
+  color: white;
+  padding: 25px 15px;
+}
+
+.sidebar h2 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+
+.school-label {
+  font-size: 10px;
+  color: #a5b4fc;
+  margin-bottom: 35px;
+}
+
+nav a {
+  display: block;
+  color: #dbeafe;
+  text-decoration: none;
+  padding: 14px 12px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+nav a:hover,
+nav a.active {
+  background: #2563eb;
+  color: white;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 30px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 30px;
+}
+
+header h1 {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+header p,
+small,
+.panel p {
+  color: #718096;
+}
+
+.admin {
+  background: white;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+}
+
+.card,
+.panel {
+  background: white;
+  padding: 22px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #00000008;
+}
+
+.card span {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.card h2,
+.panel h2 {
+  font-size: 28px;
+  margin: 18px 0 10px;
+  color: #2563eb;
+}
+
+.bottom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 25px;
+}
+
+.panel h3 {
+  font-size: 17px;
+}
+
+footer {
+  text-align: center;
+  margin-top: 45px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+/* Buttons */
+
+button {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.primary-btn {
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 12px 18px;
+  font-weight: bold;
+}
+
+.primary-btn:hover {
+  background: #1d4ed8;
+}
+
+.secondary-btn {
+  background: white;
+  color: #2563eb;
+  border: 1px solid #2563eb;
+  border-radius: 8px;
+  padding: 11px 16px;
+}
+
+.back-btn {
+  margin-top: 22px;
+}
+
+/* Student page */
+
+.student-summary {
+  margin-bottom: 22px;
+}
+
+.student-summary .card {
+  max-width: 320px;
+}
+
+.student-panel {
+  overflow: hidden;
+}
+
+.table-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.table-heading h3 {
+  font-size: 19px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #d6dce8;
+  border-radius: 7px;
+  font-size: 14px;
+  background: white;
+}
+
+#studentSearch {
+  max-width: 300px;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 650px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 14px 12px;
+  border-bottom: 1px solid #e8edf5;
+  font-size: 13px;
+}
+
+th {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+td {
+  color: #334155;
+}
+
+.actions {
+  white-space: nowrap;
+}
+
+.edit-btn,
+.delete-btn {
+  border: none;
+  padding: 7px 10px;
+  border-radius: 5px;
+  margin-right: 5px;
+}
+
+.edit-btn {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.delete-btn {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.empty-message {
+  text-align: center;
+  padding: 30px;
+  color: #718096;
+}
+
+/* Student form popup */
+
+.modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: #0008;
+  z-index: 100;
+  justify-content: center;
+  align-items: center;
+  padding: 15px;
+}
+
+.modal.show {
+  display: flex;
+}
+
+.modal-content {
+  background: white;
+  width: 100%;
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 25px;
+  border-radius: 12px;
+}
+
+.modal-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.modal-heading h2 {
+  font-size: 21px;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  font-size: 28px;
+  color: #64748b;
+}
+
+#studentForm label {
+  display: block;
+  font-size: 13px;
+  font-weight: bold;
+  margin: 13px 0 6px;
+}
+
+#studentForm textarea {
+  min-height: 75px;
+  resize: vertical;
+}
+
+.save-btn {
+  width: 100%;
+  margin-top: 20px;
+}
+
+/* Responsive design */
+
+@media (max-width: 850px) {
+  .cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .layout {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  nav a {
+    font-size: 12px;
+    padding: 10px;
+  }
+
+  .main {
+    padding: 18px;
+  }
+
+  header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .cards,
+  .bottom {
+    grid-template-columns: 1fr;
+  }
+
+  .table-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  #studentSearch {
+    max-width: none;
+  }
+}
+
+/* School branding and report card forms */
+.branding-panel { max-width: 1000px; }
+.branding-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.branding-grid > div { min-width: 0; }
+.branding-grid .wide { grid-column: 1 / -1; }
+.branding-grid label, #reportForm label { display:block; font-size:13px; font-weight:bold; margin:12px 0 6px; }
+.logo-preview { display:block; max-width:160px; max-height:125px; object-fit:contain; margin-top:10px; border:1px solid #d6dce8; padding:5px; }
+.report-modal { max-width:720px; }
+.form-help { background:#eff6ff; color:#334e73; padding:10px; border-radius:7px; margin:12px 0; font-size:13px; line-height:1.5; }
+#reportForm textarea { resize:vertical; }
+@media(max-width:600px){.branding-grid{grid-template-columns:1fr}.branding-grid .wide{grid-column:auto}}
+
+/* Backup and restore page */
+.backup-panel {
+  background: #fff;
+  border: 1px solid #dce4ee;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 18px 0;
+}
+.backup-panel h2 { margin-top: 0; color: #234d78; }
+.backup-panel p { line-height: 1.6; }
+.backup-panel input[type="file"] { display: block; margin: 12px 0; max-width: 100%; }
+.backup-panel input[type="checkbox"] { width: auto; margin-right: 8px; }
+.backup-panel .muted { color: #687789; font-size: 13px; }
+
+
+/* School identity and promotion module */
+.sidebar-school-name { font-size: 19px !important; line-height: 1.35; overflow-wrap: anywhere; color: #fff; }
+.logo-preview { max-width: 200px; max-height: 160px; }
+.promotion-panel { margin: 18px 0; }
+.promotion-panel h3 { color: #234d78; margin-bottom: 12px; }
+.promotion-panel p { line-height: 1.5; margin: 8px 0 14px; }
+.promotion-grid, .inline-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin: 14px 0; align-items: end; }
+.promotion-grid label, .inline-fields label { display: block; font-size: 13px; font-weight: bold; }
+.promotion-grid input, .promotion-grid select, .inline-fields input { margin-top: 6px; }
+.inline-fields { grid-template-columns: minmax(220px,1fr) auto; }
+.status-pill { display:inline-block; padding:4px 9px; border-radius:20px; background:#e0e7ff; color:#3730a3; font-size:12px; }
+.status-pill.repeated { background:#fef3c7; color:#92400e; }
+.status-pill.transferred { background:#fee2e2; color:#991b1b; }
+.promotion-stats { margin-bottom:18px; }
+#bulkStudentList { margin: 12px 0; }
+#bulkStudentList input[type=checkbox] { width:auto; }
+@media(max-width:650px){.promotion-grid,.inline-fields{grid-template-columns:1fr}.promotion-stats{grid-template-columns:repeat(2,1fr)}}
+
+/* =====================================
+   KIDS ENLIGHTEN ACADEMY LOGIN PAGE
+===================================== */
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 30px 16px;
+  background: linear-gradient(135deg, #e8f3e9, #edf1f8);
+  font-family: Arial, sans-serif;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 30px;
+  box-shadow: 0 15px 45px rgba(20, 45, 35, 0.14);
+}
+
+.school-brand {
+  text-align: center;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.school-brand img {
+  width: 125px;
+  height: 125px;
+  object-fit: contain;
+  margin-bottom: 12px;
+}
+
+.school-brand h1 {
+  color: #164b32;
+  font-size: 23px;
+  margin: 5px 0;
+  font-weight: 800;
+}
+
+.school-brand p {
+  color: #bd9414;
+  font-weight: bold;
+  letter-spacing: 2px;
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+
+.login-heading {
+  text-align: center;
+  margin: 25px 0;
+}
+
+.login-heading h2 {
+  color: #173b2c;
+  font-size: 25px;
+  margin: 0 0 8px;
+}
+
+.login-heading p {
+  color: #718096;
+  font-size: 14px;
+}
+
+#loginForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#loginForm label {
+  color: #344b3e;
+  font-weight: 600;
+  font-size: 14px;
+  margin-top: 8px;
+}
+
+#loginForm input {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #d6dfd9;
+  border-radius: 9px;
+  font-size: 15px;
+  box-sizing: border-box;
+  outline: none;
+}
+
+#loginForm input:focus {
+  border-color: #23834f;
+  box-shadow: 0 0 0 3px rgba(35, 131, 79, 0.12);
+}
+
+#loginButton {
+  margin-top: 15px;
+  padding: 15px;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #176b3d, #10452c);
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#loginButton:hover {
+  background: #103d29;
+}
+
+#loginButton:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+#loginMessage {
+  color: #c0392b;
+  text-align: center;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.secure-note {
+  text-align: center;
+  color: #718096;
+  font-size: 12px;
+  margin: 15px 0 22px;
+}
+
+.developer-credit {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding-top: 20px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.developer-credit img {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.credit-details {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.credit-details strong {
+  color: #263d32;
+  font-size: 13px;
+}
+
+.credit-details a {
+  color: #536b5c;
+  font-size: 12px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.credit-details a:hover {
+  color: #176b3d;
+  text-decoration: underline;
+}
+
+.copyright {
+  text-align: center;
+  color: #9ca3af;
+  font-size: 11px;
+  margin-top: 22px;
+}
+
+@media (max-width: 480px) {
+  .login-card {
+    padding: 22px 18px;
+  }
+
+  .school-brand h1 {
+    font-size: 19px;
+  }
+
+  .school-brand img {
+    width: 110px;
+    height: 110px;
+  }
+}
+
+.examination-panel #examEditor:not(:empty) {
+  border-top: 1px solid #d6dce8;
+  margin-top: 20px;
+  padding-top: 20px;
+}
+
+.examination-panel #examEditor p {
+  margin: 10px 0;
+}
+
+.examination-panel #examResult label {
+  display: block;
+  font-weight: 600;
+}
+
+.examination-panel #examResult textarea {
+  margin-top: 6px;
+}
+
+.examination-panel button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+#bulkMarksEditor:not(:empty) {
+  border-top: 1px solid #d6dce8;
+  margin-top: 20px;
+  padding-top: 20px;
+}
+
+#bulkMarksEditor p {
+  margin: 10px 0;
+}
+
+#bulkMarksEditor .bulk-score {
+  min-width: 100px;
+}
+
+#bulkMarksEditor .bulk-absent {
+  width: auto;
+}
