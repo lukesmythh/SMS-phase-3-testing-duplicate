@@ -2,6 +2,7 @@ import {readStudents, validateStudents, downloadTemplate} from './studentImport.
 
 import './style.css'
 import { mountBulkMarks } from './bulkMarks.js'
+import { mountExamAttendance } from './examAttendance.js'
 import { mountExaminations } from './examinations.js'
 import { loginUser, watchLogin, logoutUser } from './auth.js'
 import { loadSchoolData, saveSchoolData, assignStudentCode } from './cloudStore.js'
@@ -223,6 +224,7 @@ function navigation(active) {
     ['students', '👨‍🎓 Students'],
     ['classes', '🏫 Classes'],
     ['attendance', '📅 Attendance'],
+    ['exam-attendance', '📅 Exam Attendance'],
     ['fees', '💰 Fees'],
     ['examinations', '📝 Examinations'],
     ['bulk-marks', '📋 Bulk Marks Entry'],
@@ -616,6 +618,12 @@ function showAttendance() {
     `
   )
   renderAttendanceTable()
+}
+
+function showExamAttendance() {
+  layout('exam-attendance', 'Exam Attendance', 'Record student attendance totals for each examination period', `
+    <section class="panel examination-panel" id="examAttendancePanel"></section>`)
+  mountExamAttendance(document.querySelector('#examAttendancePanel'), { year: activeAcademicYear, students, escapeHTML })
 }
 
 function renderAttendanceTable() {
@@ -1068,6 +1076,7 @@ app.addEventListener('click', event => {
     else if (page === 'students') showStudents()
     else if (page === 'classes') showClasses()
     else if (page === 'attendance') showAttendance()
+    else if (page === 'exam-attendance') showExamAttendance()
     else if (page === 'fees') showFees()
     else if (page === 'examinations') showExaminations()
     else if (page === 'bulk-marks') showBulkMarks()
