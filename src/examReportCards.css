@@ -1,0 +1,337 @@
+#examReportOutput:not(:empty) {
+    margin-top: 24px;
+  }
+  
+  #examReportSheet {
+    background: #fff;
+    border: 1.5px solid #243b60;
+    color: #202938;
+    font: 10px Arial, sans-serif;
+    margin: 24px auto 0;
+    max-width: 194mm;
+    isolation: isolate;
+    position: relative;
+    padding: 5px;
+  }
+  
+  #examReportSheet p {
+    color: inherit;
+  }
+  
+  #examReportSheet .legacy-report-watermark {
+    position: absolute;
+    top: 54%;
+    left: 50%;
+    width: 68%;
+    height: auto;
+    max-height: 56%;
+    object-fit: contain;
+    transform: translate(-50%, -50%);
+    filter: grayscale(1);
+    opacity: 0.15;
+    pointer-events: none;
+    z-index: -1;
+  }
+  
+  .legacy-report-heading {
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  
+  .legacy-report-heading img {
+    display: block;
+    max-width: 135px;
+    max-height: 100px;
+    object-fit: contain;
+    margin: 0 auto 4px;
+  }
+  
+  .legacy-report-heading h2 {
+    color: #101f56;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(22px, 4.2vw, 36px);
+    line-height: 1.1;
+    text-transform: uppercase;
+    margin: 3px 0;
+  }
+  
+  .legacy-report-heading p {
+    margin: 3px 0;
+  }
+  
+  #examReportSheet .legacy-report-address {
+    font-weight: bold;
+  }
+  
+  #examReportSheet .legacy-report-motto {
+    align-items: center;
+    color: #101f56;
+    display: flex;
+    font: bold 15px Georgia, "Times New Roman", serif;
+    gap: 10px;
+    justify-content: center;
+  }
+  
+  .legacy-report-motto::before,
+  .legacy-report-motto::after {
+    background: #bd8a21;
+    content: "";
+    flex: 0 1 18%;
+    height: 1px;
+  }
+  
+  .legacy-report-title {
+    background: #dce6fa;
+    border-block: 1px solid #8798b2;
+    font-size: 15px;
+    margin: 12px 0 7px;
+    padding: 6px;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  
+  .legacy-report-student {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px 14px;
+    margin: 8px 0 10px;
+  }
+  
+  .legacy-report-student div {
+    border-bottom: 1px solid #aaa;
+    display: grid;
+    grid-template-columns: minmax(75px, 110px) 1fr;
+    padding: 4px 2px;
+    overflow-wrap: anywhere;
+  }
+  
+  .legacy-report-student dt {
+    font-weight: bold;
+    text-transform: uppercase;
+  }
+  
+  .legacy-report-student dt::after {
+    content: ':';
+  }
+  
+  #examReportSheet table {
+    border-collapse: collapse;
+    margin: 5px 0 12px;
+    min-width: 0;
+    width: 100%;
+  }
+  
+  #examReportSheet .legacy-report-marks {
+    min-width: 510px;
+  }
+  
+  #examReportSheet th,
+  #examReportSheet td {
+    border: 1px solid #6c7788;
+    color: inherit;
+    font-size: inherit;
+    padding: 4px 3px;
+    text-align: center;
+  }
+  
+  #examReportSheet thead th {
+    background: #3e628d;
+    color: #fff;
+  }
+  
+  #examReportSheet tbody th {
+    background: transparent;
+    font-weight: normal;
+  }
+  
+  #examReportSheet .legacy-report-marks :is(th, td):first-child,
+  #examReportSheet .legacy-report-mini tbody th {
+    text-align: left;
+  }
+  
+  #examReportSheet .legacy-report-summary > * {
+    background: #dce6fa;
+    font-weight: bold;
+  }
+  
+  .legacy-report-lower {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+    margin-top: 8px;
+  }
+  
+  .legacy-report-remarks,
+  .legacy-report-result {
+    border: 1px solid #888;
+    margin-top: 12px;
+    padding: 8px;
+  }
+  
+  .legacy-report-remarks {
+    min-height: 38px;
+    overflow-wrap: anywhere;
+  }
+  
+  .legacy-report-remarks p {
+    margin-top: 4px;
+    white-space: pre-wrap;
+  }
+  
+  .legacy-report-result {
+    text-align: center;
+    font-weight: bold;
+  }
+  
+  .legacy-report-date {
+    margin-top: 10px;
+  }
+  
+  .legacy-report-signatures {
+    display: flex;
+    justify-content: space-between;
+    margin: 65px 0 8px;
+  }
+  
+  .legacy-report-signatures div {
+    border-top: 1px solid #333;
+    padding-top: 5px;
+    text-align: center;
+    width: 28%;
+  }
+  
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+  
+  @media print {
+    body:has(#examReportSheet) {
+      background: #fff;
+      print-color-adjust: exact;
+      -webkit-print-color-adjust: exact;
+    }
+  
+    .layout:has(#examReportSheet) > .sidebar,
+    .main:has(#examReportSheet) > header,
+    .main:has(#examReportSheet) > footer,
+    .exam-report-controls {
+      display: none !important;
+    }
+  
+    .layout:has(#examReportSheet),
+    .main:has(#examReportSheet),
+    #examReportPanel,
+    #examReportOutput {
+      display: block;
+      width: auto;
+      min-height: 0;
+      margin: 0 !important;
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+    }
+  
+    #examReportSheet {
+      min-height: 278mm;
+      margin: 0 auto;
+    }
+  
+    .legacy-report-heading h2 {
+      font-size: 36px;
+    }
+  
+    #examReportSheet .table-scroll {
+      overflow: visible;
+    }
+  
+    #examReportSheet .legacy-report-marks {
+      min-width: 0;
+    }
+  
+    #examReportSheet tr,
+    .legacy-report-heading,
+    .legacy-report-signatures {
+      break-inside: avoid;
+    }
+  }
+  
+  #examReportPanel [hidden] {
+    display: none;
+  }
+  
+  .exam-report-tabs {
+    display: flex;
+    gap: 12px;
+    border-bottom: 1px solid #d6dce8;
+    margin-bottom: 18px;
+  }
+  
+  .exam-report-tabs button {
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: #334155;
+    font: inherit;
+    font-weight: 600;
+    padding: 10px 12px;
+    cursor: pointer;
+  }
+  
+  .exam-report-tabs button[aria-pressed="true"] {
+    color: #1d4ed8;
+    border-color: #2563eb;
+  }
+  
+  .saved-report-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+    margin: 12px 0;
+  }
+  
+  #savedExamReports input,
+  #savedExamReports select {
+    margin-top: 5px;
+  }
+  
+  #savedExamReportResults {
+    margin-top: 18px;
+  }
+  
+  #savedExamReportResults h3 {
+    margin-bottom: 8px;
+  }
+  
+  .saved-report-table tbody th {
+    background: transparent;
+  }
+  
+  .saved-report-table :is(td, th) {
+    padding: 8px 10px;
+  }
+  
+  .saved-report-pagination,
+  .saved-report-pagination > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  
+  .saved-report-pagination {
+    justify-content: space-between;
+    margin-top: 12px;
+  }
+  
+  #savedExamReports .saved-report-pagination select {
+    width: auto;
+    margin: 0;
+    padding: 5px;
+  }
+  
+  #backToSavedExamReports {
+    margin-bottom: 12px;
+  }
+  

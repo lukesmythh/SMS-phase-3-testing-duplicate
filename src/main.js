@@ -2,6 +2,7 @@ import {readStudents, validateStudents, downloadTemplate} from './studentImport.
 
 import './style.css'
 import { mountBulkMarks } from './bulkMarks.js'
+import { mountExamReportCards } from './examReportCards.js'
 import { mountExamAttendance } from './examAttendance.js'
 import { mountExaminations } from './examinations.js'
 import { loginUser, watchLogin, logoutUser } from './auth.js'
@@ -228,7 +229,8 @@ function navigation(active) {
     ['fees', '💰 Fees'],
     ['examinations', '📝 Examinations'],
     ['bulk-marks', '📋 Bulk Marks Entry'],
-    ['reports', '📄 Annual Report Card'],
+    ['exam-report-cards', '📄 Exam Report Cards'],
+    ['reports', '📄 Legacy Annual Report Card'],
     ['branding', '🏷️ School Branding'],
     ['backup', '💾 Backup & Restore'],
     ['promotion', '🎓 Student Promotion']
@@ -338,7 +340,7 @@ function showDashboard() {
         <button class="primary-btn" data-page="students">Manage Students</button>
         <button class="primary-btn" data-page="attendance">Take Attendance</button>
         <button class="primary-btn" data-page="fees">Manage Fees</button>
-        <button class="primary-btn" data-page="reports">Report Cards</button>
+        <button class="primary-btn" data-page="exam-report-cards">Report Cards</button>
       </section>
     `
   )
@@ -898,6 +900,12 @@ function showBulkMarks() {
   })
 }
 
+function showExamReportCards() {
+  layout('exam-report-cards', 'Exam Report Cards', 'Generate, preview and print a student report for one examination', `
+    <section class="panel examination-panel" id="examReportPanel"></section>`)
+  mountExamReportCards(document.querySelector('#examReportPanel'), { year: activeAcademicYear, students, branding, escapeHTML })
+}
+
 function showReports() {
   layout('reports', 'Annual Report Cards', 'Create, search and print annual student report cards', `
     <section class="panel">
@@ -1080,6 +1088,7 @@ app.addEventListener('click', event => {
     else if (page === 'fees') showFees()
     else if (page === 'examinations') showExaminations()
     else if (page === 'bulk-marks') showBulkMarks()
+    else if (page === 'exam-report-cards') showExamReportCards()
     else if (page === 'reports') showReports()
     else if (page === 'branding') showBranding()
     else if (page === 'backup') showBackup()
@@ -1398,14 +1407,34 @@ app.addEventListener('submit', async event => {
 
   if (form.id === 'brandingForm') {
     event.preventDefault()
-    const file=form.elements.logo.files[0]
-    const saveBranding=logo=>{
-      branding={...branding,schoolName:record.schoolName,address:record.address,phone:record.phone,email:record.email,website:record.website,registration:record.registration,udise:record.udise,motto:record.motto,principal:record.principal,reportTitle:record.reportTitle,logo:logo===undefined?branding.logo:logo}
-      try { localStorage.setItem(STORAGE.branding,JSON.stringify(branding)) } catch { alert('The logo is too large for browser storage. Please use a smaller image.'); return }
-      saveData(STORAGE.branding, branding)
-      alert('School branding saved successfully.'); showBranding()
+    const button = form.querySelector('button[type="submit"]')
+    if (button.disabled) return
+    button.disabled = true
+    const { logo: file, ...details } = record
+    try {
+      let logo = branding.logo || ''
+      if (file.size) {
+        logo = await new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result)
+          reader.onerror = () => reject(reader.error)
+          reader.readAsDataURL(file)
+        })
+      }
+      const nextBranding = { ...branding, ...details, logo }
+      const saved = await saveData(STORAGE.branding, nextBranding)
+      if (!saved) return
+      branding = nextBranding
+      if (form.isConnected) {
+        alert('School branding saved successfully.')
+        showBranding()
+      }
+    } catch (error) {
+      console.error('Could not save school branding:', error)
+      alert('Could not save school branding. If you selected a logo, try a smaller image.')
+    } finally {
+      button.disabled = false
     }
-    if(file){const reader=new FileReader();reader.onload=()=>saveBranding(reader.result);reader.readAsDataURL(file)}else saveBranding()
   }
 
   if (form.id === 'reportForm') {
@@ -1496,7 +1525,7 @@ watchLogin(async (user) => {
       reports = cloud.reports
       promotions = cloud.promotions
       // The logo remains in this browser for now; other branding settings sync to Firestore.
-      branding = { ...cloud.branding, logo: branding.logo || '' }
+      branding = { ...(cloud.branding.id ? cloud.branding : branding), logo: branding.logo || '' }
       activeAcademicYear = cloud.academicYear || academicYear()
 
       localStorage.setItem(STORAGE.students, JSON.stringify(students))

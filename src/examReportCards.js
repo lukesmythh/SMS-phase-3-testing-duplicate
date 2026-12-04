@@ -1,0 +1,513 @@
+import { collection, doc, getDocsFromServer, getDocFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { db } from './firebase.js'
+import { examinations, examResultRef, validExamYear } from './examinations.js'
+import { examAttendanceRef } from './examAttendance.js'
+import './examReportCards.css'
+
+const reportTitles = Object.fromEntries(Object.entries(examinations).map(([id, label]) => [id, `${label} Report Card`]))
+const formatNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 })
+const formatPercent = value => value == null ? '—' : `${value.toFixed(1)}%`
+
+function reportNotesRef(academicYear, examId, studentId) {
+  return doc(db, 'school_exam_report_notes', `${academicYear}_${examId}_${encodeURIComponent(studentId)}`)
+}
+
+function reportDetails(saved, result) {
+  return {
+    teacherRemarks: saved?.teacherRemarks ?? result.remarks ?? '',
+    principalRemarks: saved?.principalRemarks ?? '',
+    coScholastic: saved?.coScholastic ?? [],
+    personality: saved?.personality ?? []
+  }
+}
+
+const periodColumns = ['UNIT - I', 'HLF YLY', 'UNIT - II', 'ANNUAL']
+
+function subjectGrade(percentage, passMark) {
+  const grades = [[90, 'A+'], [80, 'A'], [70, 'B+'], [60, 'B'], [50, 'C'], [40, 'D']]
+  return grades.find(([minimum]) => percentage >= minimum)?.[1] ?? (percentage >= passMark ? 'E' : 'F')
+}
+
+function parseReportGrades(text, label) {
+  const grades = []
+  for (const [index, line] of text.split('\n').entries()) {
+    if (!line.trim()) continue
+    const [name, grade, ...extra] = line.split(',').map(part => part.trim())
+    if (!name || !grade || extra.length) {
+      throw Error(`${label}, line ${index + 1}: enter a name and grade separated by one comma.`)
+    }
+    grades.push({ name, grade })
+  }
+  return grades
+}
+
+export function renderExamReportCard({ title, examId, academicYear, student, branding, result, attendance, notes, issuedOn, escapeHTML: e }) {
+  const schoolName = branding.schoolName?.trim() || 'Kids Enlighten Academy'
+  const customHeading = branding.reportTitle?.trim()
+  const heading = customHeading && customHeading.toLowerCase() !== 'final term report card' &&
+    customHeading.toLowerCase() !== title.toLowerCase() ? customHeading : ''
+  const uploadedLogo = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/i.test(branding.logo || '')
+  const logo = uploadedLogo ? branding.logo : '/school-logo.png'
+  const { total, maximum, percentage, grade, result: outcome } = result.calculation
+  const periodIndex = Object.keys(examinations).indexOf(examId)
+  const number = value => formatNumber.format(value)
+  const maximums = new Set(result.marks.map(mark => mark.maximum))
+  const maximumHeading = maximums.size === 1 ? number(result.marks[0].maximum) : 'Varies by subject'
+  const periodCells = value => periodColumns.map((_, index) => `<td>${index === periodIndex ? value : '—'}</td>`).join('')
+  const details = [
+    ['Admission no.', student.admissionNo || student.admissionNumber || student.studentCode],
+    ['Standard', student.className],
+    ["Student's name", student.name],
+    ['Section', student.section],
+    ['DOB', student.dob || student.dateOfBirth],
+    ['Roll number', student.roll],
+    ["Father / guardian", student.fatherName || student.guardian],
+    ['Mobile', student.phone || student.mobile]
+  ]
+  const contacts = [
+    branding.phone && 'Phone: ' + branding.phone,
+    branding.email && 'Email: ' + branding.email,
+    branding.website,
+    branding.registration && 'Govt. Regd No: ' + branding.registration,
+    branding.udise && 'DISE Code: ' + branding.udise
+  ].filter(Boolean)
+  const attendanceRows = [
+    ['Present days / Working days', attendance ? `${attendance.presentDays} / ${attendance.workingDays}` : '—'],
+    ['Absent days', attendance?.absentDays ?? '—'],
+    ['Attendance percentage', formatPercent(attendance?.percentage)]
+  ]
+
+  function gradeRows(grades) {
+    return grades?.length
+      ? grades.map(({ name, grade }) => `<tr><th scope="row">${e(name)}</th><td>${e(grade)}</td></tr>`).join('')
+      : '<tr><td colspan="2">—</td></tr>'
+  }
+
+  return `
+    <img class="legacy-report-watermark" src="${e(logo)}" alt="" aria-hidden="true">
+    <div class="legacy-report-heading">
+      <img src="${e(logo)}" alt="School logo">
+      <h2>${e(schoolName)}</h2>
+      ${branding.address ? `<p class="legacy-report-address">${e(branding.address)}</p>` : ''}
+      ${contacts.length ? `<p>${contacts.map(e).join(' | ')}</p>` : ''}
+      ${branding.motto ? `<p class="legacy-report-motto"><i>${e(branding.motto)}</i></p>` : ''}
+    </div>
+    <h3 class="legacy-report-title">${heading ? `${e(heading)}<br>` : ''}${e(title)} · ${e(academicYear)}</h3>
+    <dl class="legacy-report-student">
+      ${details.map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${e(value ?? '—') || '—'}</dd></div>`).join('')}
+    </dl>
+    <div class="table-scroll">
+      <table class="legacy-report-marks">
+        <thead>
+          <tr><th scope="col">SUBJECTS (Scholastics Area)</th>${periodColumns.map(label => `<th scope="col">${label}</th>`).join('')}<th scope="col">F.M.</th><th scope="col">M.O.</th><th scope="col">PER (%)</th><th scope="col">GRADE</th></tr>
+          <tr><th scope="row">(Max Marks)</th>${periodColumns.map((_, index) => `<th>${index === periodIndex ? maximumHeading : '—'}</th>`).join('')}<th colspan="4"></th></tr>
+        </thead>
+        <tbody>
+          ${result.marks.map(mark => {
+            const percent = mark.obtained / mark.maximum * 100
+            const score = mark.absent ? 'AB' : number(mark.obtained)
+            return `<tr><th scope="row">${e(mark.subject)}</th>${periodCells(score)}<td>${number(mark.maximum)}</td><td>${score}</td><td>${mark.absent ? '—' : formatPercent(percent)}</td><td>${mark.absent ? '—' : subjectGrade(percent, result.passMark ?? 33)}</td></tr>`
+          }).join('')}
+          <tr class="legacy-report-summary"><th scope="row">Overall Marks</th>${periodCells(number(total))}<td>${number(maximum)}</td><td>${number(total)}</td><td>${formatPercent(percentage)}</td><td>${e(grade)}</td></tr>
+          <tr class="legacy-report-summary"><th scope="row">Percentage</th>${periodCells(formatPercent(percentage))}<td></td><td></td><td>${formatPercent(percentage)}</td><td></td></tr>
+          <tr class="legacy-report-summary"><th scope="row">Grade</th>${periodCells(e(grade))}<td></td><td></td><td></td><td>${e(grade)}</td></tr>
+          <tr><th scope="row">Rank</th><td colspan="8">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="legacy-report-lower">
+      <div>
+        <table class="legacy-report-mini">
+          <thead><tr><th colspan="2">ATTENDANCE</th></tr><tr><th scope="col"></th><th scope="col">${periodColumns[periodIndex]}</th></tr></thead>
+          <tbody>${attendanceRows.map(([label, value]) => `<tr><th scope="row">${label}</th><td>${e(value)}</td></tr>`).join('')}</tbody>
+        </table>
+        ${!attendance ? '<p>Attendance has not been recorded for this examination.</p>' : ''}
+        <table class="legacy-report-mini">
+          <thead><tr><th colspan="2">SUBJECTS (Co-Scholastic Area)</th></tr></thead>
+          <tbody>${gradeRows(notes.coScholastic)}</tbody>
+        </table>
+      </div>
+      <table class="legacy-report-mini">
+        <thead><tr><th colspan="2">SUBJECTS (Personality Development)</th></tr></thead>
+        <tbody>${gradeRows(notes.personality)}</tbody>
+      </table>
+    </div>
+    <section class="legacy-report-remarks">
+      <b>Remarks</b>
+      <p><b>Class teacher:</b> ${e(notes.teacherRemarks || '—')}</p>
+      <p><b>Principal:</b> ${e(notes.principalRemarks || '—')}</p>
+    </section>
+    <p class="legacy-report-result">Results: ${e(outcome)}</p>
+    <p class="legacy-report-date">Date: ${new Date(issuedOn || Date.now()).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</p>
+    <div class="legacy-report-signatures">
+      <div>Signature of Class Teacher</div>
+      <div>Signature of Principal${branding.principal ? `<br>${e(branding.principal)}` : ''}</div>
+    </div>`
+}
+
+export function mountExamReportCards(root, { year, students, branding, escapeHTML: e }) {
+  root.innerHTML = `
+    <div class="exam-report-tabs exam-report-controls" role="group" aria-label="Exam report views">
+      <button type="button" id="showSavedExamReports" aria-pressed="true">Saved Reports</button>
+      <button type="button" id="showGenerateExamReport" aria-pressed="false">Generate Report</button>
+    </div>
+    <section id="savedExamReports" class="exam-report-controls">
+      <label>Search saved reports
+        <input id="savedReportSearch" type="search" placeholder="Search student, roll number or admission number">
+      </label>
+      <div class="saved-report-filters">
+        <label>Academic year <input id="savedReportYear" value="${e(year)}" placeholder="2026-2027"></label>
+        <label>Exam <select id="savedReportExam"><option value="">All exams</option>${Object.entries(examinations).map(([id, name]) => `<option value="${id}">${e(name)}</option>`).join('')}</select></label>
+        <label>Class <select id="savedReportClass"></select></label>
+        <label>Section <select id="savedReportSection"></select></label>
+      </div>
+      <button type="button" id="resetSavedExamReports" class="edit-btn">Reset filters</button>
+      <div id="savedExamReportResults"></div>
+    </section>
+    <form id="examReportLookup" class="exam-report-controls" hidden>
+      <div class="promotion-grid">
+        <label>Academic year <input name="year" value="${e(year)}" placeholder="2026-2027" required></label>
+        <label>Report card
+          <select name="examId">${Object.entries(reportTitles).map(([id, title]) => `<option value="${id}">${title}</option>`).join('')}</select>
+        </label>
+        <label>Student
+          <select name="studentId" required>
+            <option value="">Select student</option>
+            ${students.map(student => `<option value="${e(student.id)}">${e(student.name)} — ${e(student.className)}${student.section ? ' / ' + e(student.section) : ''} — Roll ${e(student.roll)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <button type="submit" class="primary-btn">Generate report card</button>
+    </form>
+    <p role="status" class="form-help exam-report-controls" hidden></p>
+    <div id="examReportOutput"></div>`
+
+  const lookup = root.querySelector('form')
+  const status = root.querySelector('[role="status"]')
+  const output = root.querySelector('#examReportOutput')
+  const generate = lookup.querySelector('button')
+  const savedList = root.querySelector('#savedExamReports')
+  const savedTab = root.querySelector('#showSavedExamReports')
+  const generateTab = root.querySelector('#showGenerateExamReport')
+  const search = root.querySelector('#savedReportSearch')
+  const yearFilter = root.querySelector('#savedReportYear')
+  const examFilter = root.querySelector('#savedReportExam')
+  const classFilter = root.querySelector('#savedReportClass')
+  const sectionFilter = root.querySelector('#savedReportSection')
+  const results = root.querySelector('#savedExamReportResults')
+  const cache = new Map()
+  const pageSize = 20
+  let page = 1
+  let entries = []
+  let matched = []
+  let dirty = false
+
+  function setBusy(busy) {
+    for (const control of [generate, savedTab, generateTab, yearFilter]) control.disabled = busy
+  }
+
+  function message(text) {
+    status.textContent = text
+    status.hidden = !text
+  }
+
+  function switchView(view) {
+    savedTab.setAttribute('aria-pressed', view !== 'generate')
+    generateTab.setAttribute('aria-pressed', view === 'generate')
+    savedList.hidden = view !== 'saved'
+    lookup.hidden = view !== 'generate'
+    if (view !== 'report') output.replaceChildren()
+    message('')
+  }
+
+  function fillOptions(select, values, label) {
+    const previous = select.value
+    const options = [...new Set(values.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }))
+    select.innerHTML = `<option value="">${label}</option>` + options.map(value => `<option value="${e(value)}">${e(value)}</option>`).join('')
+    if (options.some(value => String(value) === previous)) select.value = previous
+  }
+
+  function filterReports(resetPage = true) {
+    if (resetPage) page = 1
+    fillOptions(classFilter, entries.map(({ snapshot }) => snapshot.student.className), 'All classes')
+    fillOptions(sectionFilter, entries
+      .filter(({ snapshot }) => !classFilter.value || String(snapshot.student.className) === classFilter.value)
+      .map(({ snapshot }) => snapshot.student.section), 'All sections')
+    const keywords = search.value.trim().toLowerCase().split(/\s+/)
+    matched = entries.filter(({ snapshot }) => {
+      const { student, examId } = snapshot
+      const fields = [student.name, student.roll, student.admissionNo, student.admissionNumber, student.studentCode]
+      const searchable = fields.join(' ').toLowerCase()
+      return keywords.every(word => searchable.includes(word)) &&
+        (!examFilter.value || examId === examFilter.value) &&
+        (!classFilter.value || String(student.className) === classFilter.value) &&
+        (!sectionFilter.value || String(student.section) === sectionFilter.value)
+    })
+    renderResults()
+  }
+
+  function renderResults() {
+    const pages = Math.max(1, Math.ceil(matched.length / pageSize))
+    page = Math.min(page, pages)
+    const first = (page - 1) * pageSize
+    results.innerHTML = `<h3 aria-live="polite">${matched.length} saved ${matched.length === 1 ? 'report' : 'reports'}</h3>`
+    if (!matched.length) {
+      results.insertAdjacentHTML('beforeend', '<p>No saved reports match your filters.</p>')
+      return
+    }
+    const visible = matched.slice(first, first + pageSize)
+    results.insertAdjacentHTML('beforeend', `
+      <div class="table-scroll"><table class="saved-report-table">
+        <thead><tr><th scope="col">Student</th><th scope="col">Admission No.</th><th scope="col">Class / Section</th><th scope="col">Roll No.</th><th scope="col">Exam</th><th scope="col">Action</th></tr></thead>
+        <tbody>${visible.map(({ snapshot }, index) => {
+          const { student, examId } = snapshot
+          const studentClass = [student.className, student.section].filter(Boolean).join(' / ')
+          return `<tr><th scope="row">${e(student.name)}</th><td>${e(student.admissionNo || student.admissionNumber || student.studentCode || '—')}</td><td>${e(studentClass || '—')}</td><td>${e(student.roll ?? '—')}</td><td>${e(examinations[examId])}</td><td><button type="button" class="primary-btn" data-saved-report="${first + index}" aria-label="Open report for ${e(student.name)}">Open</button></td></tr>`
+        }).join('')}</tbody>
+      </table></div>
+      <div class="saved-report-pagination">
+        <span>${first + 1}–${first + visible.length} of ${matched.length}</span>
+        <div>
+          <button type="button" class="edit-btn" data-report-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>Previous</button>
+          <label>Page <select id="savedReportPage" aria-label="Page">${Array.from({ length: pages }, (_, index) => index + 1).map(number => `<option ${number === page ? 'selected' : ''}>${number}</option>`).join('')}</select> of ${pages}</label>
+          <button type="button" class="edit-btn" data-report-page="${page + 1}" ${page === pages ? 'disabled' : ''}>Next</button>
+        </div>
+      </div>`)
+  }
+
+  async function loadReports(resetPage = true) {
+    if (generate.disabled) return
+    const academicYear = yearFilter.value.trim()
+    entries = []
+    results.replaceChildren()
+    if (!validExamYear(academicYear)) return message('Enter an academic year such as 2026-2027.')
+    setBusy(true)
+    try {
+      if (!cache.has(academicYear)) {
+        message('Loading saved report cards…')
+        const reports = await getDocsFromServer(query(
+          collection(db, 'school_exam_report_notes'), where('academicYear', '==', academicYear)
+        ))
+        const saved = reports.docs.map(item => item.data()).filter(item => item.snapshot?.student && Object.hasOwn(examinations, item.snapshot.examId))
+        saved.sort((a, b) => String(a.snapshot.student.name).localeCompare(String(b.snapshot.student.name)))
+        cache.set(academicYear, saved)
+      }
+      if (!root.isConnected) return
+      entries = cache.get(academicYear)
+      filterReports(resetPage)
+      message('')
+    } catch (error) {
+      console.error(error)
+      message('Could not load saved report cards. Choose Saved Reports to try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function openSavedList() {
+    if (generate.disabled || (dirty && !confirm('Discard unsaved report details?'))) return
+    dirty = false
+    switchView('saved')
+    await loadReports(false)
+  }
+
+  savedTab.addEventListener('click', openSavedList)
+  generateTab.addEventListener('click', () => {
+    if (generate.disabled || (dirty && !confirm('Discard unsaved report details?'))) return
+    dirty = false
+    switchView('generate')
+  })
+  yearFilter.addEventListener('change', () => loadReports())
+  search.addEventListener('input', () => filterReports())
+  for (const filter of [examFilter, classFilter, sectionFilter]) {
+    filter.addEventListener('change', () => filterReports())
+  }
+  root.querySelector('#resetSavedExamReports').addEventListener('click', () => {
+    if (generate.disabled) return
+    yearFilter.value = year
+    search.value = examFilter.value = classFilter.value = sectionFilter.value = ''
+    loadReports()
+  })
+  results.addEventListener('change', event => {
+    if (event.target.id !== 'savedReportPage') return
+    page = Number(event.target.value)
+    renderResults()
+    results.querySelector('#savedReportPage')?.focus()
+  })
+  results.addEventListener('click', event => {
+    if (generate.disabled) return
+    const pageButton = event.target.closest('[data-report-page]')
+    if (pageButton) {
+      page = Number(pageButton.dataset.reportPage)
+      renderResults()
+      results.querySelector('#savedReportPage')?.focus()
+      return
+    }
+    const open = event.target.closest('[data-saved-report]')
+    if (!open) return
+    const entry = matched[Number(open.dataset.savedReport)]
+    const { snapshot, studentId } = entry
+    switchView('report')
+    showReport({
+      ...snapshot, title: reportTitles[snapshot.examId],
+      branding: { ...snapshot.branding, logo: branding.logo }, escapeHTML: e
+    }, reportNotesRef(snapshot.academicYear, snapshot.examId, studentId), entry)
+    message('Saved report card opened.')
+    output.querySelector('#backToSavedExamReports')?.focus()
+  })
+  loadReports()
+
+  lookup.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (generate.disabled) return
+    const selection = Object.fromEntries(new FormData(lookup))
+    const academicYear = selection.year.trim()
+    const { examId, studentId } = selection
+    const student = students.find(item => String(item.id) === studentId)
+    if (!validExamYear(academicYear)) return message('Enter an academic year such as 2026-2027.')
+    if (!student || !Object.hasOwn(reportTitles, examId)) return
+    if (dirty && !confirm('Discard unsaved report details and generate another preview?')) return
+
+    dirty = false
+    setBusy(true)
+    output.replaceChildren()
+    message('Loading marks and attendance…')
+    try {
+      const notesRef = reportNotesRef(academicYear, examId, studentId)
+      const [result, attendance, notes, savedBranding] = await Promise.all([
+        examResultRef(academicYear, examId, studentId),
+        examAttendanceRef(academicYear, examId, studentId),
+        notesRef,
+        doc(db, 'school_branding', 'current')
+      ].map(async reference => (await getDocFromServer(reference)).data()))
+      if (!root.isConnected) return
+      if (!result?.marks?.length) {
+        return message('No saved marks for this student and examination. Enter marks in Examinations or Bulk Marks Entry first.')
+      }
+
+      const { logo, ...schoolDetails } = savedBranding || branding
+      const snapshot = {
+        examId, academicYear, issuedOn: new Date().toISOString(),
+        student: Object.fromEntries([
+          'id', 'name', 'className', 'section', 'roll', 'admissionNo', 'admissionNumber',
+          'studentCode', 'dob', 'dateOfBirth', 'fatherName', 'guardian', 'phone', 'mobile'
+        ].filter(key => student[key] != null).map(key => [key, student[key]])),
+        result: { marks: result.marks, calculation: result.calculation, passMark: result.passMark ?? 33 },
+        attendance: attendance ?? null, branding: schoolDetails
+      }
+      let saved = notes
+      if (!notes?.snapshot) {
+        saved = await runTransaction(db, async transaction => {
+          const current = (await transaction.get(notesRef)).data()
+          if (current?.snapshot) return current
+          const record = {
+            ...reportDetails(current, result), studentId, academicYear, snapshot,
+            version: crypto.randomUUID(), updatedAt: serverTimestamp()
+          }
+          transaction.set(notesRef, record)
+          return record
+        })
+        cache.delete(academicYear)
+      }
+      if (!root.isConnected) return
+      showReport({
+        ...snapshot, issuedOn: saved.snapshot.issuedOn, title: reportTitles[examId],
+        branding: { ...schoolDetails, logo: branding.logo }, escapeHTML: e
+      }, notesRef, saved)
+      const messageText = notes?.snapshot
+        ? 'Preview generated. Save report details to update the saved copy with current marks and attendance.'
+        : 'Report card saved. Reopen it anytime from Saved report cards.'
+      message(attendance ? messageText : messageText + ' Attendance is missing for this examination.')
+
+    } catch (error) {
+      console.error(error)
+      message('Could not load the report card. Check your connection and try again.')
+    } finally {
+      setBusy(false)
+    }
+  })
+
+  function showReport(report, reference, savedNotes) {
+    let version = savedNotes?.version
+    let notes = reportDetails(savedNotes, report.result)
+    output.innerHTML = `
+      <button type="button" class="edit-btn exam-report-controls" id="backToSavedExamReports">Back to Saved Reports</button>
+      <form class="exam-report-controls">
+        <h3>Report card details</h3>
+        <p>Enter one activity or trait and grade per line, separated by a comma.</p>
+        <div class="promotion-grid">
+          <label>Co-Scholastic Area <textarea name="coScholastic" rows="3" maxlength="2000" placeholder="Drawing,A"></textarea></label>
+          <label>Personality Development <textarea name="personality" rows="3" maxlength="2000" placeholder="Confidence,A+"></textarea></label>
+          <label>Class teacher remarks <textarea name="teacherRemarks" rows="3" maxlength="2000"></textarea></label>
+          <label>Principal remarks <textarea name="principalRemarks" rows="3" maxlength="2000"></textarea></label>
+        </div>
+        <button type="submit" class="primary-btn">Save report details</button>
+        <button type="button" class="primary-btn" id="printExamReport">Print / Save as PDF</button>
+      </form>
+      <article id="examReportSheet" aria-label="Report card preview"></article>`
+    output.querySelector('#backToSavedExamReports').addEventListener('click', openSavedList)
+    const form = output.querySelector('form')
+    const sheet = output.querySelector('article')
+    const print = output.querySelector('#printExamReport')
+    form.elements.teacherRemarks.value = notes.teacherRemarks
+    form.elements.principalRemarks.value = notes.principalRemarks
+    for (const field of ['coScholastic', 'personality']) {
+      form.elements[field].value = notes[field].map(({ name, grade }) => `${name},${grade}`).join('\n')
+    }
+    sheet.innerHTML = renderExamReportCard({ ...report, notes })
+    print.addEventListener('click', () => window.print())
+    form.addEventListener('input', () => {
+      dirty = true
+      print.disabled = true
+      message('Save the report details to update the preview and enable printing.')
+    })
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault()
+      if (generate.disabled) return
+      const { teacherRemarks, principalRemarks, coScholastic, personality } = Object.fromEntries(new FormData(form))
+      let nextNotes
+      try {
+        nextNotes = {
+          teacherRemarks: teacherRemarks.trim(),
+          principalRemarks: principalRemarks.trim(),
+          coScholastic: parseReportGrades(coScholastic, 'Co-Scholastic Area'),
+          personality: parseReportGrades(personality, 'Personality Development')
+        }
+      } catch (error) {
+        return message(error.message)
+      }
+      const nextVersion = crypto.randomUUID()
+      for (const control of form.elements) control.disabled = true
+      setBusy(true)
+      message('Saving report details…')
+      try {
+        await runTransaction(db, async transaction => {
+          const current = await transaction.get(reference)
+          if (current.data()?.version !== version) throw Error('exam-report-notes-changed')
+          const { branding: { logo, ...schoolDetails }, escapeHTML, title, ...snapshot } = report
+          transaction.set(reference, {
+            ...nextNotes, studentId: savedNotes.studentId, academicYear: report.academicYear,
+            snapshot: { ...snapshot, branding: schoolDetails },
+            version: nextVersion, updatedAt: serverTimestamp()
+          })
+        })
+        version = nextVersion
+        notes = nextNotes
+        dirty = false
+        sheet.innerHTML = renderExamReportCard({ ...report, notes })
+        cache.delete(report.academicYear)
+        message('Report card details saved.')
+      } catch (error) {
+        console.error(error)
+        message(error.message === 'exam-report-notes-changed'
+          ? 'Another user updated these report details. Copy your edits before generating a new preview.'
+          : 'Could not save the report details. Check your connection and try again.')
+      } finally {
+        for (const control of form.elements) control.disabled = false
+        print.disabled = dirty
+        setBusy(false)
+      }
+    })
+  }
+}
