@@ -1,3 +1,5 @@
+import { mountFeesV2 } from './feesV2.js'
+import { getAuth } from 'firebase/auth'
 import {readStudents, validateStudents, downloadTemplate} from './studentImport.js'
 
 import './style.css'
@@ -696,11 +698,19 @@ function saveAttendanceForDate() {
 // ==========================================
 
 function showFees() {
+  layout('fees', 'Fees', 'Student fee cards, payment receipts and collections', '<section class="panel" id="feeV2Panel"></section>')
+  const user = getAuth().currentUser
+  mountFeesV2(document.querySelector('#feeV2Panel'), {
+    students, classes, branding, previousFees: fees, receiver: user?.displayName || user?.email || '', escapeHTML
+  })
+}
+
+function showLegacyFees() {
   layout('fees', 'Fee Management',
-    'Manage student fees and payments', `
+    'View or update fees recorded before the monthly fee cards', `
       <section class="panel">
         <div class="table-heading">
-          <h3>Fee Records</h3>
+          <h3>Legacy Fee Records</h3><button class="edit-btn" data-page="fees">Back to Fees</button>
           <input type="search" id="feeSearch" placeholder="Search student...">
           <button class="primary-btn" id="addFeeBtn">+ Add Fee Record</button>
         </div>
@@ -1086,6 +1096,7 @@ app.addEventListener('click', event => {
     else if (page === 'attendance') showAttendance()
     else if (page === 'exam-attendance') showExamAttendance()
     else if (page === 'fees') showFees()
+    else if (page === 'legacy-fees') showLegacyFees()
     else if (page === 'examinations') showExaminations()
     else if (page === 'bulk-marks') showBulkMarks()
     else if (page === 'exam-report-cards') showExamReportCards()

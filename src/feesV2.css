@@ -1,0 +1,131 @@
+.fee-v2-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #d6dce8;
+    margin-bottom: 16px;
+  }
+  
+  .fee-v2-tabs > button {
+    border: 0;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 600;
+    color: #334155;
+    background: #eef2f7;
+    cursor: pointer;
+  }
+  
+  .fee-v2-tabs > button[aria-pressed="true"] {
+    background: #2158cc;
+    color: white;
+  }
+  
+  .fee-v2-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 12px;
+    align-items: end;
+    margin-bottom: 14px;
+  }
+  
+  .fee-v2-fields label,
+  .fee-v2-payment > label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  
+  .fee-v2-fields :is(input, select),
+  .fee-v2-payment :is(input:not([type="checkbox"]), select) {
+    margin-top: 5px;
+  }
+  
+  .fee-v2-profile {
+    background: #eef4ff;
+    border: 1px solid #d6e3ff;
+    border-radius: 8px;
+    padding: 12px;
+    margin: 15px 0;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  
+  .fee-v2-summary,
+  .fee-v2-details,
+  #feeV2Schedule h3,
+  #feeV2CollectionResults h3 {
+    margin: 14px 0 8px;
+  }
+  
+  .fee-v2-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(225px, 1fr);
+    align-items: start;
+    gap: 16px;
+    margin: 14px 0;
+  }
+  
+  .fee-v2-months {
+    min-width: 460px;
+  }
+  
+  .fee-v2-months :is(td, th) {
+    padding: 8px;
+  }
+  
+  .fee-v2-months small {
+    display: block;
+    margin-top: 3px;
+  }
+  
+  .fee-v2-months .fee-v2-flag {
+    color: #8a4700;
+  }
+  
+  .fee-v2-payment {
+    display: grid;
+    gap: 9px;
+    padding: 14px;
+    border-radius: 8px;
+    border: 1px solid #d6dce8;
+  }
+  
+  .fee-v2-payment fieldset {
+    border: 1px solid #d6dce8;
+    padding: 8px;
+  }
+  
+  .fee-v2-month-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+    gap: 6px;
+  }
+  
+  .fee-v2-payment input[type="checkbox"] {
+    width: auto;
+  }
+  
+  .fee-v2-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  
+  @media (max-width: 1000px) {
+    .fee-v2-columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  
+  .fee-v2-payment-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  
