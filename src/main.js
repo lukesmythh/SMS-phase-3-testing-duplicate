@@ -1,3 +1,5 @@
+import { downloadCloudBackup, validateCloudBackup, restoreCloudBackup } from './schoolBackup.js'
+import { validateFeeBackup, restoreFeeBackup } from './feeBackup.js'
 import { mountFeesV2 } from './feesV2.js'
 import { getAuth } from 'firebase/auth'
 import {readStudents, validateStudents, downloadTemplate} from './studentImport.js'
@@ -837,13 +839,13 @@ function showBackup() {
   layout('backup', 'Backup & Restore', 'Protect your school records with a downloadable backup.', `
     <section class="panel backup-panel">
       <h2>Download a backup</h2>
-      <p>This backup includes your students, classes, attendance, fees, report cards, school branding, and other data stored under school_ keys.</p>
+      <p>Download one JSON with school records, daily and exam attendance, exam marks, saved reports, old and new fees, receipts, and branding.</p>
       <p><b>Data items found:</b> ${keys.length} &nbsp; <b>Last backup:</b> ${lastBackup ? escapeHTML(new Date(lastBackup).toLocaleString()) : 'Not recorded yet'}</p>
       <button type="button" class="primary-btn" id="downloadBackupBtn">Download Backup Now</button>
     </section>
     <section class="panel backup-panel">
       <h2>Restore from a backup</h2>
-      <p><b>Warning:</b> Restoring replaces the current school_ data with the data in the selected backup. Download a fresh backup first.</p>
+      <p><b>Warning:</b> A full restore replaces the current school records with the selected snapshot, including fees and receipts. Download a fresh backup first and pause data entry on other devices during restore.</p>
       <label for="backupFile">Choose a backup file (.json)</label>
       <input type="file" id="backupFile" accept=".json,application/json">
       <button type="button" class="primary-btn" id="restoreBackupBtn">Restore Selected Backup</button>
@@ -859,16 +861,15 @@ function showBackup() {
   if (reminder) reminder.checked = localStorage.getItem('school_backup_reminder') === 'yes'
 }
 
-function createSchoolBackup() {
-  const data = {}
-  Object.keys(localStorage).filter(key => key.startsWith('school_')).forEach(key => {
-    if (key !== 'school_last_backup') data[key] = localStorage.getItem(key)
-  })
+async function createSchoolBackup() {
+  const logo = branding.logo ?? ''
+  const reminder = localStorage.getItem('school_backup_reminder')
   return {
     app: 'School Management System',
-    formatVersion: 1,
+    formatVersion: 3,
     createdAt: new Date().toISOString(),
-    data
+    cloudRecords: await downloadCloudBackup(),
+    deviceSettings: { logo, reminder }
   }
 }
 
@@ -1084,7 +1085,7 @@ function renderPromotionHistory(search='') {
 // 8. NAVIGATION AND BUTTON EVENTS
 // ==========================================
 
-app.addEventListener('click', event => {
+app.addEventListener('click', async event => {
   const pageLink = event.target.closest('[data-page]')
   if (pageLink) {
     event.preventDefault()
@@ -1108,20 +1109,30 @@ app.addEventListener('click', event => {
     return
   }
 
-  if (event.target.closest('#downloadBackupBtn')) {
-    const backup = createSchoolBackup()
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `school-backup-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-    localStorage.setItem('school_last_backup', new Date().toISOString())
-    alert('Backup downloaded. Keep this file somewhere safe.')
-    showBackup()
+  const backupButton = event.target.closest('#downloadBackupBtn, #restoreBackupBtn')
+  if (backupButton?.id === 'downloadBackupBtn') {
+    const restoreButton = document.querySelector('#restoreBackupBtn')
+    backupButton.disabled = restoreButton.disabled = true
+    try {
+      const backup = await createSchoolBackup()
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `school-backup-${new Date().toISOString().slice(0, 10)}.json`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      localStorage.setItem('school_last_backup', new Date().toISOString())
+      alert('Backup downloaded. Keep this file somewhere safe.')
+      if (currentPage === 'backup') showBackup()
+    } catch (error) {
+      console.error('Backup download failed:', error)
+      alert('Could not download a complete backup. Check your connection and try again.')
+    } finally {
+      backupButton.disabled = restoreButton.disabled = false
+    }
     return
   }
 
@@ -1129,35 +1140,68 @@ app.addEventListener('click', event => {
     const fileInput = document.querySelector('#backupFile')
     const file = fileInput?.files?.[0]
     if (!file) return alert('Please choose a backup JSON file first.')
-    const reader = new FileReader()
-    reader.onload = async () => {
-      try {
-        const backup = JSON.parse(reader.result)
-        if (backup.app !== 'School Management System' || !backup.data || typeof backup.data !== 'object') {
-          throw new Error('This does not look like a valid School Management System backup.')
-        }
-        const entries = Object.entries(backup.data)
-        if (!entries.length || entries.some(([key, value]) => !key.startsWith('school_') || typeof value !== 'string')) {
-          throw new Error('The backup file contains invalid data.')
-        }
-        if (!confirm(`Restore ${entries.length} saved data items? This will replace the current school data. Please make sure you have downloaded a backup of the current data first.`)) return
-        Object.keys(localStorage).filter(key => key.startsWith('school_') && key !== 'school_backup_reminder').forEach(key => localStorage.removeItem(key))
-        entries.forEach(([key, value]) => localStorage.setItem(key, value))
-        // Restore the backup to Firestore as well as this browser.
-        for (const [key, value] of entries) {
-          if (key === 'school_backup_reminder' || key === 'school_last_backup') continue
-          const parsed = key === STORAGE.academicYear ? value : JSON.parse(value)
-          const saved = await saveData(key, parsed)
-          if (!saved) throw new Error('The backup could not be fully restored to the cloud. Please try again.')
-        }
-        alert('Backup restored to the school cloud. The page will reload now.')
-        window.location.reload()
-      } catch (error) {
-        alert(error.message || 'Could not read this backup file.')
+    const downloadButton = document.querySelector('#downloadBackupBtn')
+    backupButton.disabled = downloadButton.disabled = true
+    try {
+      const backup = JSON.parse(await file.text())
+      if (backup?.app !== 'School Management System' ||
+          ![1, 2, 3].includes(backup.formatVersion)) {
+        throw new Error('This does not look like a valid School Management System backup.')
       }
+      if (backup.formatVersion === 3) {
+        const records = validateCloudBackup(backup.cloudRecords)
+        const { logo, reminder } = backup.deviceSettings ?? {}
+        if (typeof logo !== 'string' || ![null, 'yes', 'no'].includes(reminder)) {
+          throw new Error('The backup contains invalid device settings.')
+        }
+        if (!confirm('Restore the full backup? This replaces current school data, including fees and receipts. Records added after the backup that are absent from it will be removed. Download a fresh backup and pause other data entry first.')) return
+        try {
+          await restoreCloudBackup(records)
+        } catch (error) {
+          console.error('Full restore failed:', error)
+          throw new Error('The restore did not finish. Some batches may have been saved. Retry with the same file before resuming data entry.')
+        }
+        localStorage.setItem(STORAGE.branding, JSON.stringify({ ...(records.get('school_branding').get('current') || {}), logo }))
+        if (reminder === null) localStorage.removeItem('school_backup_reminder')
+        else localStorage.setItem('school_backup_reminder', reminder)
+        alert('Full backup restored. The page will reload now.')
+        window.location.reload()
+        return
+      }
+      if (!backup.data || typeof backup.data !== 'object') {
+        throw new Error('This backup is missing its school data.')
+      }
+      const entries = Object.entries(backup.data)
+      const allowedKeys = new Set([...Object.values(STORAGE), 'school_backup_reminder', 'school_last_backup'])
+      if (!entries.length || entries.some(([key, value]) => !allowedKeys.has(key) || typeof value !== 'string')) {
+        throw new Error('The backup file contains invalid school data.')
+      }
+      const parsedEntries = entries
+        .filter(([key]) => key !== 'school_backup_reminder' && key !== 'school_last_backup')
+        .map(([key, value]) => [key, key === STORAGE.academicYear ? value : JSON.parse(value)])
+      if (parsedEntries.some(([key, value]) => {
+        if (key === STORAGE.academicYear) return false
+        if (key === STORAGE.branding) return !value || typeof value !== 'object' || Array.isArray(value)
+        return !Array.isArray(value) || value.some(record => !record || typeof record !== 'object')
+      })) throw new Error('The backup file contains invalid school records.')
+      const feeRecords = backup.formatVersion === 2 ? validateFeeBackup(backup.feeRecords) : null
+      const feeMessage = feeRecords
+        ? ` This backup contains ${feeRecords.length} fee records.`
+        : ' This older backup leaves fee schedules, student fee cards, and receipts as they are.'
+      if (!confirm(`Restore school data from this backup? This can replace current school records.${feeMessage} Download a fresh backup before proceeding.`)) return
+
+      if (feeRecords?.length) await restoreFeeBackup(feeRecords)
+      for (const [key, value] of parsedEntries) {
+        await saveSchoolData(key, value)
+      }
+      entries.forEach(([key, value]) => localStorage.setItem(key, value))
+      alert('Backup restored to the school cloud. The page will reload now.')
+      window.location.reload()
+    } catch (error) {
+      alert(error.message || 'Could not restore this backup. Check your connection and retry.')
+    } finally {
+      backupButton.disabled = downloadButton.disabled = false
     }
-    reader.onerror = () => alert('Could not read the selected file.')
-    reader.readAsText(file)
     return
   }
 
