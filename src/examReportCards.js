@@ -4,7 +4,38 @@ import { examinations, examResultRef, validExamYear } from './examinations.js'
 import { examAttendanceRef } from './examAttendance.js'
 import './examReportCards.css'
 
-const reportTitles = Object.fromEntries(Object.entries(examinations).map(([id, label]) => [id, `${label} Report Card`]))
+const examIds = Object.keys(examinations)
+const periodColumns = ['UNIT-I', 'TERM-I', 'UNIT-II', 'TERM-II']
+const attendanceIds = ['half-yearly', 'annual']
+const periodNames = Object.fromEntries(examIds.map((id, index) => [id, periodColumns[index]]))
+const reportTitles = Object.fromEntries(examIds.map(id => [
+  id, id === 'annual' ? 'Final Term Report Card' : `${periodNames[id]} Report Card`
+]))
+
+async function loadLinkedRecords(year, examId, studentId) {
+  const resultIds = examId === 'annual' ? examIds : [examId]
+  const read = async ref => (await getDocFromServer(ref)).data() ?? null
+  const [results, attendance, student] = await Promise.all([
+    Promise.all(resultIds.map(async id => [id, await read(examResultRef(year, id, studentId))])),
+    Promise.all(attendanceIds.map(async id => [id, await read(examAttendanceRef(year, id, studentId))])),
+    read(doc(db, 'school_students', studentId))
+  ])
+  return {
+    results: Object.fromEntries(results.map(([id, result]) => [
+      id, result?.marks?.length ? {
+        marks: result.marks, calculation: result.calculation, passMark: result.passMark ?? 33,
+        remarks: result.remarks ?? ''
+      } : null
+    ])),
+    termAttendance: Object.fromEntries(attendance.map(([id, data]) => [
+      id, data ? {
+        presentDays: data.presentDays, workingDays: data.workingDays,
+        absentDays: data.absentDays, percentage: data.percentage
+      } : null
+    ])),
+    student
+  }
+}
 const formatNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 })
 const formatPercent = value => value == null ? '—' : `${value.toFixed(1)}%`
 
@@ -14,14 +45,13 @@ function reportNotesRef(academicYear, examId, studentId) {
 
 function reportDetails(saved, result) {
   return {
-    teacherRemarks: saved?.teacherRemarks ?? result.remarks ?? '',
-    principalRemarks: saved?.principalRemarks ?? '',
+    remarks: saved?.remarks ?? [
+      saved?.teacherRemarks ?? result.remarks, saved?.principalRemarks
+    ].filter(value => value?.trim()).join('\n'),
     coScholastic: saved?.coScholastic ?? [],
     personality: saved?.personality ?? []
   }
 }
-
-const periodColumns = ['UNIT - I', 'HLF YLY', 'UNIT - II', 'ANNUAL']
 
 function subjectGrade(percentage, passMark) {
   const grades = [[90, 'A+'], [80, 'A'], [70, 'B+'], [60, 'B'], [50, 'C'], [40, 'D']]
@@ -41,19 +71,41 @@ function parseReportGrades(text, label) {
   return grades
 }
 
-export function renderExamReportCard({ title, examId, academicYear, student, branding, result, attendance, notes, issuedOn, escapeHTML: e }) {
+export function renderExamReportCard({ title, examId, academicYear, student, branding, result, periodResults, termAttendance, notes, issuedOn, escapeHTML: e }) {
   const schoolName = branding.schoolName?.trim() || 'Kids Enlighten Academy'
   const customHeading = branding.reportTitle?.trim()
   const heading = customHeading && customHeading.toLowerCase() !== 'final term report card' &&
     customHeading.toLowerCase() !== title.toLowerCase() ? customHeading : ''
   const uploadedLogo = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+$/i.test(branding.logo || '')
   const logo = uploadedLogo ? branding.logo : '/school-logo.png'
-  const { total, maximum, percentage, grade, result: outcome } = result.calculation
-  const periodIndex = Object.keys(examinations).indexOf(examId)
+  const isFinal = examId === 'annual'
+  const activeIds = isFinal ? examIds : [examId]
+  const records = { ...periodResults, [examId]: result }
   const number = value => formatNumber.format(value)
-  const maximums = new Set(result.marks.map(mark => mark.maximum))
-  const maximumHeading = maximums.size === 1 ? number(result.marks[0].maximum) : 'Varies by subject'
-  const periodCells = value => periodColumns.map((_, index) => `<td>${index === periodIndex ? value : '—'}</td>`).join('')
+  const subjects = new Map()
+  for (const id of activeIds) {
+    for (const mark of records[id]?.marks ?? []) {
+      const key = mark.subject.trim().replace(/\s+/g, ' ').toLowerCase()
+      if (!subjects.has(key)) subjects.set(key, { name: mark.subject, scores: {} })
+      subjects.get(key).scores[id] = mark
+    }
+  }
+  const activeMarks = [...subjects.values()]
+  const incomplete = isFinal && (!activeMarks.length || activeMarks.some(({ scores }) => activeIds.some(id => !scores[id])))
+  const totals = activeMarks.flatMap(({ scores }) => Object.values(scores))
+  const total = totals.reduce((sum, mark) => sum + (mark.absent ? 0 : mark.obtained), 0)
+  const maximum = totals.reduce((sum, mark) => sum + mark.maximum, 0)
+  const percentage = isFinal ? (maximum ? total / maximum * 100 : null) : result.calculation.percentage
+  const passMark = result.passMark ?? 33
+  const failed = activeMarks.some(({ scores }) => {
+    const marks = Object.values(scores)
+    return marks.reduce((sum, mark) => sum + (mark.absent ? 0 : mark.obtained), 0) /
+      marks.reduce((sum, mark) => sum + mark.maximum, 0) * 100 < passMark
+  })
+  const grade = isFinal ? (incomplete ? 'Pending' : subjectGrade(percentage, passMark)) : result.calculation.grade
+  const outcome = isFinal ? (incomplete ? 'Pending – marks missing' : failed ? 'FAIL' : 'PASS') : result.calculation.result
+  const periodCells = valueFor => examIds.map(id => `<td>${valueFor(id)}</td>`).join('')
+  const periodCalc = id => activeIds.includes(id) ? records[id]?.calculation : null
   const details = [
     ['Admission no.', student.admissionNo || student.admissionNumber || student.studentCode],
     ['Standard', student.className],
@@ -62,7 +114,7 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
     ['DOB', student.dob || student.dateOfBirth],
     ['Roll number', student.roll],
     ["Father / guardian", student.fatherName || student.guardian],
-    ['Mobile', student.phone || student.mobile]
+    ["Mother's Name", student.motherName]
   ]
   const contacts = [
     branding.phone && 'Phone: ' + branding.phone,
@@ -72,9 +124,9 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
     branding.udise && 'DISE Code: ' + branding.udise
   ].filter(Boolean)
   const attendanceRows = [
-    ['Present days / Working days', attendance ? `${attendance.presentDays} / ${attendance.workingDays}` : '—'],
-    ['Absent days', attendance?.absentDays ?? '—'],
-    ['Attendance percentage', formatPercent(attendance?.percentage)]
+    ['Present days / Working days', data => data ? `${data.presentDays} / ${data.workingDays}` : '—'],
+    ['Absent days', data => data?.absentDays ?? '—'],
+    ['Attendance percentage', data => formatPercent(data?.percentage)]
   ]
 
   function gradeRows(grades) {
@@ -100,17 +152,27 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
       <table class="legacy-report-marks">
         <thead>
           <tr><th scope="col">SUBJECTS (Scholastics Area)</th>${periodColumns.map(label => `<th scope="col">${label}</th>`).join('')}<th scope="col">F.M.</th><th scope="col">M.O.</th><th scope="col">PER (%)</th><th scope="col">GRADE</th></tr>
-          <tr><th scope="row">(Max Marks)</th>${periodColumns.map((_, index) => `<th>${index === periodIndex ? maximumHeading : '—'}</th>`).join('')}<th colspan="4"></th></tr>
+          <tr><th scope="row">(Max Marks)</th>${examIds.map(id => {
+            const maximums = new Set(activeIds.includes(id) ? records[id]?.marks.map(mark => mark.maximum) : [])
+            return `<th>${maximums.size === 1 ? number([...maximums][0]) : maximums.size ? 'Varies by subject' : '—'}</th>`
+          }).join('')}<th colspan="4"></th></tr>
         </thead>
         <tbody>
-          ${result.marks.map(mark => {
-            const percent = mark.obtained / mark.maximum * 100
-            const score = mark.absent ? 'AB' : number(mark.obtained)
-            return `<tr><th scope="row">${e(mark.subject)}</th>${periodCells(score)}<td>${number(mark.maximum)}</td><td>${score}</td><td>${mark.absent ? '—' : formatPercent(percent)}</td><td>${mark.absent ? '—' : subjectGrade(percent, result.passMark ?? 33)}</td></tr>`
+          ${activeMarks.map(({ name, scores }) => {
+            const marks = Object.values(scores)
+            const rowMax = marks.reduce((sum, mark) => sum + mark.maximum, 0)
+            const rowTotal = marks.reduce((sum, mark) => sum + (mark.absent ? 0 : mark.obtained), 0)
+            const percent = rowTotal / rowMax * 100
+            const absent = marks.every(mark => mark.absent)
+            const missing = activeIds.some(id => !scores[id])
+            return `<tr><th scope="row">${e(name)}</th>${periodCells(id => {
+              const mark = scores[id]
+              return mark ? (mark.absent ? 'AB' : number(mark.obtained)) : '—'
+            })}<td>${number(rowMax)}</td><td>${!isFinal && absent ? 'AB' : number(rowTotal)}</td><td>${(!isFinal && absent) ? '—' : formatPercent(percent)}</td><td>${missing || absent ? '—' : subjectGrade(percent, passMark)}</td></tr>`
           }).join('')}
-          <tr class="legacy-report-summary"><th scope="row">Overall Marks</th>${periodCells(number(total))}<td>${number(maximum)}</td><td>${number(total)}</td><td>${formatPercent(percentage)}</td><td>${e(grade)}</td></tr>
-          <tr class="legacy-report-summary"><th scope="row">Percentage</th>${periodCells(formatPercent(percentage))}<td></td><td></td><td>${formatPercent(percentage)}</td><td></td></tr>
-          <tr class="legacy-report-summary"><th scope="row">Grade</th>${periodCells(e(grade))}<td></td><td></td><td></td><td>${e(grade)}</td></tr>
+          <tr class="legacy-report-summary"><th scope="row">Overall Marks</th>${periodCells(id => periodCalc(id) ? number(periodCalc(id).total) : '—')}<td>${number(maximum)}</td><td>${number(total)}</td><td>${formatPercent(percentage)}</td><td>${e(grade)}</td></tr>
+          <tr class="legacy-report-summary"><th scope="row">Percentage</th>${periodCells(id => formatPercent(periodCalc(id)?.percentage))}<td></td><td></td><td></td><td></td></tr>
+          <tr class="legacy-report-summary"><th scope="row">Grade</th>${periodCells(id => e(periodCalc(id)?.grade ?? '—'))}<td></td><td></td><td></td><td>${e(grade)}</td></tr>
           <tr><th scope="row">Rank</th><td colspan="8">—</td></tr>
         </tbody>
       </table>
@@ -118,10 +180,9 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
     <div class="legacy-report-lower">
       <div>
         <table class="legacy-report-mini">
-          <thead><tr><th colspan="2">ATTENDANCE</th></tr><tr><th scope="col"></th><th scope="col">${periodColumns[periodIndex]}</th></tr></thead>
-          <tbody>${attendanceRows.map(([label, value]) => `<tr><th scope="row">${label}</th><td>${e(value)}</td></tr>`).join('')}</tbody>
+          <thead><tr><th colspan="3">ATTENDANCE</th></tr><tr><th scope="col"></th>${attendanceIds.map(id => `<th scope="col">${periodNames[id]}</th>`).join('')}</tr></thead>
+          <tbody>${attendanceRows.map(([label, value]) => `<tr><th scope="row">${label}</th>${attendanceIds.map(id => `<td>${e(value(termAttendance?.[id]))}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
-        ${!attendance ? '<p>Attendance has not been recorded for this examination.</p>' : ''}
         <table class="legacy-report-mini">
           <thead><tr><th colspan="2">SUBJECTS (Co-Scholastic Area)</th></tr></thead>
           <tbody>${gradeRows(notes.coScholastic)}</tbody>
@@ -134,8 +195,7 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
     </div>
     <section class="legacy-report-remarks">
       <b>Remarks</b>
-      <p><b>Class teacher:</b> ${e(notes.teacherRemarks || '—')}</p>
-      <p><b>Principal:</b> ${e(notes.principalRemarks || '—')}</p>
+      <p>${(notes.remarks || '—').split('\n').map(e).join('<br>')}</p>
     </section>
     <p class="legacy-report-result">Results: ${e(outcome)}</p>
     <p class="legacy-report-date">Date: ${new Date(issuedOn || Date.now()).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</p>
@@ -157,7 +217,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
       </label>
       <div class="saved-report-filters">
         <label>Academic year <input id="savedReportYear" value="${e(year)}" placeholder="2026-2027"></label>
-        <label>Exam <select id="savedReportExam"><option value="">All exams</option>${Object.entries(examinations).map(([id, name]) => `<option value="${id}">${e(name)}</option>`).join('')}</select></label>
+        <label>Exam <select id="savedReportExam"><option value="">All exams</option>${Object.entries(periodNames).map(([id, name]) => `<option value="${id}">${e(name)}</option>`).join('')}</select></label>
         <label>Class <select id="savedReportClass"></select></label>
         <label>Section <select id="savedReportSection"></select></label>
       </div>
@@ -262,7 +322,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         <tbody>${visible.map(({ snapshot }, index) => {
           const { student, examId } = snapshot
           const studentClass = [student.className, student.section].filter(Boolean).join(' / ')
-          return `<tr><th scope="row">${e(student.name)}</th><td>${e(student.admissionNo || student.admissionNumber || student.studentCode || '—')}</td><td>${e(studentClass || '—')}</td><td>${e(student.roll ?? '—')}</td><td>${e(examinations[examId])}</td><td><button type="button" class="primary-btn" data-saved-report="${first + index}" aria-label="Open report for ${e(student.name)}">Open</button></td></tr>`
+          return `<tr><th scope="row">${e(student.name)}</th><td>${e(student.admissionNo || student.admissionNumber || student.studentCode || '—')}</td><td>${e(studentClass || '—')}</td><td>${e(student.roll ?? '—')}</td><td>${e(periodNames[examId])}</td><td><button type="button" class="primary-btn" data-saved-report="${first + index}" aria-label="Open report for ${e(student.name)}">Open</button></td></tr>`
         }).join('')}</tbody>
       </table></div>
       <div class="saved-report-pagination">
@@ -334,7 +394,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     renderResults()
     results.querySelector('#savedReportPage')?.focus()
   })
-  results.addEventListener('click', event => {
+  results.addEventListener('click', async event => {
     if (generate.disabled) return
     const pageButton = event.target.closest('[data-report-page]')
     if (pageButton) {
@@ -347,13 +407,29 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     if (!open) return
     const entry = matched[Number(open.dataset.savedReport)]
     const { snapshot, studentId } = entry
-    switchView('report')
-    showReport({
-      ...snapshot, title: reportTitles[snapshot.examId],
-      branding: { ...snapshot.branding, logo: branding.logo }, escapeHTML: e
-    }, reportNotesRef(snapshot.academicYear, snapshot.examId, studentId), entry)
-    message('Saved report card opened.')
-    output.querySelector('#backToSavedExamReports')?.focus()
+    setBusy(true)
+    message('Loading linked report records…')
+    try {
+      const linked = await loadLinkedRecords(snapshot.academicYear, snapshot.examId, studentId)
+      if (!root.isConnected) return
+      switchView('report')
+      showReport({
+        ...snapshot,
+        result: linked.results[snapshot.examId] || snapshot.result,
+        periodResults: linked.results,
+        termAttendance: linked.termAttendance,
+        student: { ...snapshot.student, motherName: linked.student ? linked.student.motherName ?? '' : snapshot.student.motherName ?? '' },
+        title: reportTitles[snapshot.examId],
+        branding: { ...snapshot.branding, logo: branding.logo }, escapeHTML: e
+      }, reportNotesRef(snapshot.academicYear, snapshot.examId, studentId), entry)
+      message('Saved report opened with linked marks and attendance.')
+      output.querySelector('#backToSavedExamReports')?.focus()
+    } catch (error) {
+      console.error(error)
+      message('Could not load linked report records. Check your connection and try again.')
+    } finally {
+      setBusy(false)
+    }
   })
   loadReports()
 
@@ -374,26 +450,30 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     message('Loading marks and attendance…')
     try {
       const notesRef = reportNotesRef(academicYear, examId, studentId)
-      const [result, attendance, notes, savedBranding] = await Promise.all([
-        examResultRef(academicYear, examId, studentId),
-        examAttendanceRef(academicYear, examId, studentId),
-        notesRef,
-        doc(db, 'school_branding', 'current')
-      ].map(async reference => (await getDocFromServer(reference)).data()))
+      const [linked, notes, savedBranding] = await Promise.all([
+        loadLinkedRecords(academicYear, examId, studentId),
+        getDocFromServer(notesRef).then(doc => doc.data()),
+        getDocFromServer(doc(db, 'school_branding', 'current')).then(doc => doc.data())
+      ])
+      const result = linked.results[examId] ?? (
+        examId === 'annual' && Object.values(linked.results).some(Boolean)
+          ? { marks: [], calculation: {}, passMark: 33 }
+          : null
+      )
       if (!root.isConnected) return
-      if (!result?.marks?.length) {
+      if (!result) {
         return message('No saved marks for this student and examination. Enter marks in Examinations or Bulk Marks Entry first.')
       }
 
       const { logo, ...schoolDetails } = savedBranding || branding
       const snapshot = {
         examId, academicYear, issuedOn: new Date().toISOString(),
-        student: Object.fromEntries([
+        student: { ...Object.fromEntries([
           'id', 'name', 'className', 'section', 'roll', 'admissionNo', 'admissionNumber',
-          'studentCode', 'dob', 'dateOfBirth', 'fatherName', 'guardian', 'phone', 'mobile'
-        ].filter(key => student[key] != null).map(key => [key, student[key]])),
+          'studentCode', 'dob', 'dateOfBirth', 'fatherName', 'guardian'
+        ].filter(key => student[key] != null).map(key => [key, student[key]])), motherName: (linked.student ?? student).motherName ?? '' },
         result: { marks: result.marks, calculation: result.calculation, passMark: result.passMark ?? 33 },
-        attendance: attendance ?? null, branding: schoolDetails
+        periodResults: linked.results, termAttendance: linked.termAttendance, branding: schoolDetails
       }
       let saved = notes
       if (!notes?.snapshot) {
@@ -417,7 +497,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
       const messageText = notes?.snapshot
         ? 'Preview generated. Save report details to update the saved copy with current marks and attendance.'
         : 'Report card saved. Reopen it anytime from Saved report cards.'
-      message(attendance ? messageText : messageText + ' Attendance is missing for this examination.')
+      message(messageText)
 
     } catch (error) {
       console.error(error)
@@ -438,8 +518,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         <div class="promotion-grid">
           <label>Co-Scholastic Area <textarea name="coScholastic" rows="3" maxlength="2000" placeholder="Drawing,A"></textarea></label>
           <label>Personality Development <textarea name="personality" rows="3" maxlength="2000" placeholder="Confidence,A+"></textarea></label>
-          <label>Class teacher remarks <textarea name="teacherRemarks" rows="3" maxlength="2000"></textarea></label>
-          <label>Principal remarks <textarea name="principalRemarks" rows="3" maxlength="2000"></textarea></label>
+          <label>Remarks <textarea name="remarks" rows="3" maxlength="4001"></textarea></label>
         </div>
         <button type="submit" class="primary-btn">Save report details</button>
         <button type="button" class="primary-btn" id="printExamReport">Print / Save as PDF</button>
@@ -449,8 +528,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     const form = output.querySelector('form')
     const sheet = output.querySelector('article')
     const print = output.querySelector('#printExamReport')
-    form.elements.teacherRemarks.value = notes.teacherRemarks
-    form.elements.principalRemarks.value = notes.principalRemarks
+    form.elements.remarks.value = notes.remarks
     for (const field of ['coScholastic', 'personality']) {
       form.elements[field].value = notes[field].map(({ name, grade }) => `${name},${grade}`).join('\n')
     }
@@ -465,12 +543,11 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     form.addEventListener('submit', async event => {
       event.preventDefault()
       if (generate.disabled) return
-      const { teacherRemarks, principalRemarks, coScholastic, personality } = Object.fromEntries(new FormData(form))
+      const { remarks, coScholastic, personality } = Object.fromEntries(new FormData(form))
       let nextNotes
       try {
         nextNotes = {
-          teacherRemarks: teacherRemarks.trim(),
-          principalRemarks: principalRemarks.trim(),
+          remarks: remarks.trim(),
           coScholastic: parseReportGrades(coScholastic, 'Co-Scholastic Area'),
           personality: parseReportGrades(personality, 'Personality Development')
         }
@@ -485,7 +562,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         await runTransaction(db, async transaction => {
           const current = await transaction.get(reference)
           if (current.data()?.version !== version) throw Error('exam-report-notes-changed')
-          const { branding: { logo, ...schoolDetails }, escapeHTML, title, ...snapshot } = report
+          const { branding: { logo, ...schoolDetails }, escapeHTML, title, attendance: legacyAttendance, ...snapshot } = report
           transaction.set(reference, {
             ...nextNotes, studentId: savedNotes.studentId, academicYear: report.academicYear,
             snapshot: { ...snapshot, branding: schoolDetails },
