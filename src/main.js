@@ -1,6 +1,7 @@
 import { downloadCloudBackup, validateCloudBackup, restoreCloudBackup } from './schoolBackup.js'
 import { validateFeeBackup, restoreFeeBackup } from './feeBackup.js'
 import { mountFeesV2 } from './feesV2.js'
+import { feeDate, inr, loadFeeRecords, months, monthlyTotals } from './feeLedger.js'
 import { getAuth } from 'firebase/auth'
 import {readStudents, validateStudents, downloadTemplate} from './studentImport.js'
 
@@ -273,7 +274,7 @@ function layout(page, title, subtitle, content) {
 </button>
         </header>
         ${content}
-        <footer>© 2026 My School Management System</footer>
+        <footer>© ${feeDate().slice(0, 4)} Kids Enlighten Academy<br>Made with ❤️ by <strong>SmythWorld IT Solutions</strong></footer>
       </main>
       </div>
       `
@@ -293,8 +294,7 @@ function layout(page, title, subtitle, content) {
 // ==========================================
 
 function showDashboard() {
-  const totalFees = fees.reduce((sum, f) => sum + Number(f.totalFee || 0), 0)
-  const paidFees = fees.reduce((sum, f) => sum + Number(f.amountPaid || 0), 0)
+  const feeSession = feeDate().slice(0, 4)
   const todayRecords = attendance.filter(a => a.date === today())
   const present = todayRecords.filter(a => a.status === 'Present' || a.status === 'Late').length
   const attendancePercent = todayRecords.length
@@ -329,13 +329,13 @@ function showDashboard() {
       <section class="bottom">
         <div class="panel">
           <h3>Fee Collection</h3>
-          <h2>${money(paidFees)}</h2>
-          <p>Total fees received</p>
+          <h2 id="dashboardFeeReceived">—</h2>
+          <p>Fees received · ${feeSession}</p>
         </div>
         <div class="panel">
           <h3>Pending Fees</h3>
-          <h2>${money(Math.max(0, totalFees - paidFees))}</h2>
-          <p>Outstanding amount</p>
+          <h2 id="dashboardFeePending">—</h2>
+          <p>Outstanding fee card balance · ${feeSession}</p>
         </div>
       </section>
 
@@ -348,6 +348,20 @@ function showDashboard() {
       </section>
     `
   )
+
+  const collected = document.querySelector('#dashboardFeeReceived')
+  const pending = document.querySelector('#dashboardFeePending')
+  Promise.all([
+    loadFeeRecords('school_fee_receipts', 'session', feeSession),
+    loadFeeRecords('school_fee_ledgers', 'session', feeSession)
+  ]).then(([receipts, ledgers]) => {
+    collected.textContent = inr(receipts.reduce((sum, receipt) => sum + (receipt.useCredit ? 0 : receipt.amount), 0))
+    pending.textContent = inr(ledgers.reduce((sum, ledger) =>
+      sum + months.reduce((balance, month) => balance + monthlyTotals(ledger, month).balance, 0), 0))
+  }).catch(error => {
+    console.error('Could not load dashboard fee totals:', error)
+    collected.textContent = pending.textContent = 'Unavailable'
+  })
 }
 
 // ==========================================
