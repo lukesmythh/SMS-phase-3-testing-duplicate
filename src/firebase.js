@@ -3,12 +3,13 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCrspqvkv8w9S-vWgH1E0s833GTS8YSk7g",
-  authDomain: "sms-phase-1-testing.firebaseapp.com",
-  projectId: "sms-phase-1-testing",
-  storageBucket: "sms-phase-1-testing.firebasestorage.app",
-  messagingSenderId: "1075765101591",
-  appId: "1:1075765101591:web:1f8ee50f76fcd14b6f0852"
+  apiKey: "AIzaSyD_hY41jhEYGXxiSzaUHZR3gb3NausECGM",
+  authDomain: "smythworld-sm-system.firebaseapp.com",
+  projectId: "smythworld-sm-system",
+  storageBucket: "smythworld-sm-system.firebasestorage.app",
+  messagingSenderId: "219849788566",
+  appId: "1:219849788566:web:87fafc460dcf05431b06b7",
+  measurementId: "G-9S34MTPLM5"
 };
 
 const app = initializeApp(firebaseConfig);
