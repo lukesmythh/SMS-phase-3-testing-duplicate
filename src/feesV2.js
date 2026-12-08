@@ -3,14 +3,22 @@ import {
   loadFeeLedger, loadFeeRecords, loadFeeSchedule, monthName, months, monthlyTotals, paise,
   recordFeePayment, saveFeeSchedule, scheduledFees, updateFeeCharge, validFeeDate, validSession
 } from './feeLedger.js'
+import { normalizeAcademicYear } from './examinations.js'
 import './feesV2.css'
+
+function feeSessionKey(value) {
+  const year = value.trim()
+  const key = validSession(year) ? year : normalizeAcademicYear(year).slice(0, 4)
+  return validSession(key) ? key : ''
+}
 
 const identity = student => student.admissionNo || student.admissionNumber || student.studentCode || ''
 const studentGroup = student => [student.className, student.section].filter(Boolean).join(' / ')
 
 export function mountFeesV2(root, { students, classes, branding, previousFees = [], receiver, escapeHTML: e }) {
   const today = feeDate()
-  const session = today.slice(0, 4)
+  const year = Number(today.slice(0, 4))
+  const session = `${year}-${String(year + 1).slice(-2)}`
   const classNames = [...new Set([...classes.map(item => item.name), ...students.map(student => student.className)].filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
   const studentOrder = [...students].sort((a, b) => String(a.name).localeCompare(String(b.name)))
@@ -20,7 +28,7 @@ export function mountFeesV2(root, { students, classes, branding, previousFees = 
   const option = (value, name) => `<option value="${e(value)}">${e(name)}</option>`
   const monthOptions = months.map(month => option(month, monthName(month))).join('')
   const classOptions = classNames.map(name => option(name, name)).join('')
-  const sessionField = `<label>Session <input name="session" inputmode="numeric" pattern="20[0-9]{2}" value="${session}" required></label>`
+  const sessionField = `<label>Session <input name="session" placeholder="2026-27" value="${session}" required></label>`
   let ledger
   let receipts = []
   let selected
@@ -377,7 +385,10 @@ export function mountFeesV2(root, { students, classes, branding, previousFees = 
     if (busy) return
     const form = event.target
     const data = Object.fromEntries(new FormData(form))
-    if (Object.hasOwn(data, 'session') && !validSession(data.session)) return message('Enter a four-digit January–December session, such as 2026.')
+    if (Object.hasOwn(data, 'session')) {
+      data.session = feeSessionKey(data.session)
+      if (!data.session) return message('Enter a session such as 2026-27 or 2026.')
+    }
     if (form.id === 'feeV2Setup') {
       if (!classNames.includes(data.className)) return
       root.querySelector('#feeV2Schedule').replaceChildren()

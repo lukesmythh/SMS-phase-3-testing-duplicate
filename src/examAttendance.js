@@ -1,6 +1,6 @@
 import { doc, getDocFromServer, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase.js'
-import { examinations, validExamYear } from './examinations.js'
+import { examinations, formatAcademicYear, normalizeAcademicYear } from './examinations.js'
 
 export function examAttendanceRef(academicYear, examId, studentId) {
   return doc(db, 'school_exam_attendance', `${academicYear}_${examId}_${encodeURIComponent(studentId)}`)
@@ -26,10 +26,10 @@ export function mountExamAttendance(root, { year, students, escapeHTML }) {
   root.innerHTML = `
     <form id="examAttendanceLookup">
       <div class="promotion-grid">
-        <label>Academic year <input name="year" value="${e(year)}" placeholder="2026-2027" required></label>
+        <label>Academic year <input name="year" value="${e(formatAcademicYear(year))}" placeholder="2026-27" required></label>
         <label>Attendance period
           <select name="examId">
-            ${Object.entries(examinations).map(([id, label]) => `<option value="${id}">${label.replace(' Examination', '')} Attendance</option>`).join('')}
+            ${Object.entries(examinations).map(([id, label]) => `<option value="${id}">${label} Attendance</option>`).join('')}
           </select>
         </label>
         <label>Student
@@ -59,9 +59,9 @@ export function mountExamAttendance(root, { year, students, escapeHTML }) {
     event.preventDefault()
     if (openButton.disabled) return
     const { year, examId, studentId } = Object.fromEntries(new FormData(lookup))
-    const academicYear = year.trim()
+    const academicYear = normalizeAcademicYear(year)
     const student = students.find(item => String(item.id) === studentId)
-    if (!validExamYear(academicYear)) return showStatus('Enter an academic year such as 2026-2027.')
+    if (!academicYear) return showStatus('Enter an academic year such as 2026-27.')
     if (!student || !Object.hasOwn(examinations, examId)) return
     if (dirty && !confirm('Discard unsaved attendance changes and open another record?')) return
     const reference = examAttendanceRef(academicYear, examId, studentId)
@@ -84,7 +84,7 @@ export function mountExamAttendance(root, { year, students, escapeHTML }) {
     let version = existing?.version
     dirty = false
     editor.innerHTML = `
-      <h3>${examinations[examId].replace(' Examination', '')} Attendance · ${e(student.name)} · ${e(academicYear)}</h3>
+      <h3>${examinations[examId]} Attendance · ${e(student.name)} · ${e(formatAcademicYear(academicYear))}</h3>
       <form>
         <div class="promotion-grid">
           <label>Working days <input name="workingDays" type="number" min="0" max="366" step="1" required></label>

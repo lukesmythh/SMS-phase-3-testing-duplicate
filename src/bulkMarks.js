@@ -1,6 +1,6 @@
 import { getDocFromServer, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from './firebase.js'
-import { examinations, examResultRef, validExamYear } from './examinations.js'
+import { examinations, examResultRef, formatAcademicYear, normalizeAcademicYear } from './examinations.js'
 
 const normalize = value => String(value ?? '').trim().toLowerCase()
 
@@ -11,7 +11,7 @@ export function mountBulkMarks(root, { year, classes, students, escapeHTML, calc
   root.innerHTML = `
     <form id="bulkMarksLookup">
       <div class="promotion-grid">
-        <label>Academic year <input name="year" value="${e(year)}" required></label>
+        <label>Academic year <input name="year" value="${e(formatAcademicYear(year))}" required></label>
         <label>Examination <select name="examId">${Object.entries(examinations).map(([key, name]) => `<option value="${key}">${name}</option>`).join('')}</select></label>
         <label>Class <select name="className" required><option value="">Select class</option>${options(classNames)}</select></label>
         <label>Section <select name="section"><option value="">All sections</option></select></label>
@@ -43,16 +43,16 @@ export function mountBulkMarks(root, { year, classes, students, escapeHTML, calc
     event.preventDefault()
     if (lookupButton.disabled) return
     const filters = Object.fromEntries(new FormData(lookup))
-    filters.year = filters.year.trim()
+    filters.year = normalizeAcademicYear(filters.year)
     filters.subject = filters.subject.trim()
-    if (!validExamYear(filters.year)) return message('Enter an academic year such as 2026-2027.')
+    if (!filters.year) return message('Enter an academic year such as 2026-27.')
     if (!filters.subject || /[,\r\n]/.test(filters.subject)) return message('Enter a subject name without commas.')
     if (dirty && !confirm('Discard unsaved marks and load another list?')) return
 
     const roster = students.filter(student =>
       student.className === filters.className &&
       student.status !== 'Transferred' &&
-      (!student.academicYear || student.academicYear === filters.year) &&
+      (!student.academicYear || (normalizeAcademicYear(student.academicYear) || student.academicYear) === filters.year) &&
       (!filters.section || normalize(student.section) === normalize(filters.section))
     ).sort((a, b) => String(a.roll).localeCompare(String(b.roll), undefined, { numeric: true }))
     if (!roster.length) {
@@ -89,7 +89,7 @@ export function mountBulkMarks(root, { year, classes, students, escapeHTML, calc
     const maximums = [...new Set(rows.map(row => row.mark?.maximum).filter(value => value !== undefined))]
     const initialMaximum = maximums.length === 1 ? maximums[0] : ''
     editor.innerHTML = `
-      <h3>${e(filters.subject)} · ${examinations[filters.examId]} · ${e(filters.year)} · Class ${e(filters.className)}${filters.section ? ' / ' + e(filters.section) : ''}</h3>
+      <h3>${e(filters.subject)} · ${examinations[filters.examId]} · ${e(formatAcademicYear(filters.year))} · Class ${e(filters.className)}${filters.section ? ' / ' + e(filters.section) : ''}</h3>
       <form id="bulkMarksEntry">
         <div class="promotion-grid"><label>Maximum marks <input name="maximum" type="number" step="any" value="${initialMaximum}" required></label></div>
         <p>Enter a mark or select Absent. Leave unsaved rows blank to skip them. Changing the maximum applies it to all entered rows.</p>

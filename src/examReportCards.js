@@ -1,13 +1,13 @@
 import { collection, doc, getDocsFromServer, getDocFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
 import { db } from './firebase.js'
-import { examinations, examResultRef, validExamYear } from './examinations.js'
+import { examinations, examResultRef, formatAcademicYear, normalizeAcademicYear } from './examinations.js'
 import { examAttendanceRef } from './examAttendance.js'
 import './examReportCards.css'
 
 const examIds = Object.keys(examinations)
-const periodColumns = ['UNIT-I', 'TERM-I', 'UNIT-II', 'TERM-II']
+const periodColumns = Object.values(examinations)
 const attendanceIds = ['half-yearly', 'annual']
-const periodNames = Object.fromEntries(examIds.map((id, index) => [id, periodColumns[index]]))
+const periodNames = examinations
 const reportTitles = Object.fromEntries(examIds.map(id => [
   id, id === 'annual' ? 'Final Term Report Card' : `${periodNames[id]} Report Card`
 ]))
@@ -144,7 +144,7 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
       ${contacts.length ? `<p>${contacts.map(e).join(' | ')}</p>` : ''}
       ${branding.motto ? `<p class="legacy-report-motto"><i>${e(branding.motto)}</i></p>` : ''}
     </div>
-    <h3 class="legacy-report-title">${heading ? `${e(heading)}<br>` : ''}${e(title)} · ${e(academicYear)}</h3>
+    <h3 class="legacy-report-title">${heading ? `${e(heading)}<br>` : ''}${e(title)} · ${e(formatAcademicYear(academicYear))}</h3>
     <dl class="legacy-report-student">
       ${details.map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${e(value ?? '—') || '—'}</dd></div>`).join('')}
     </dl>
@@ -216,7 +216,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         <input id="savedReportSearch" type="search" placeholder="Search student, roll number or admission number">
       </label>
       <div class="saved-report-filters">
-        <label>Academic year <input id="savedReportYear" value="${e(year)}" placeholder="2026-2027"></label>
+        <label>Academic year <input id="savedReportYear" value="${e(formatAcademicYear(year))}" placeholder="2026-27"></label>
         <label>Exam <select id="savedReportExam"><option value="">All exams</option>${Object.entries(periodNames).map(([id, name]) => `<option value="${id}">${e(name)}</option>`).join('')}</select></label>
         <label>Class <select id="savedReportClass"></select></label>
         <label>Section <select id="savedReportSection"></select></label>
@@ -226,9 +226,9 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     </section>
     <form id="examReportLookup" class="exam-report-controls" hidden>
       <div class="promotion-grid">
-        <label>Academic year <input name="year" value="${e(year)}" placeholder="2026-2027" required></label>
+        <label>Academic year <input name="year" value="${e(formatAcademicYear(year))}" placeholder="2026-27" required></label>
         <label>Report card
-          <select name="examId">${Object.entries(reportTitles).map(([id, title]) => `<option value="${id}">${title}</option>`).join('')}</select>
+          <select name="examId">${Object.entries(reportTitles).map(([id, title]) => `<option value="${id}">${id === 'annual' ? 'Term-II · ' : ''}${title}</option>`).join('')}</select>
         </label>
         <label>Student
           <select name="studentId" required>
@@ -337,10 +337,10 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
 
   async function loadReports(resetPage = true) {
     if (generate.disabled) return
-    const academicYear = yearFilter.value.trim()
+    const academicYear = normalizeAcademicYear(yearFilter.value)
     entries = []
     results.replaceChildren()
-    if (!validExamYear(academicYear)) return message('Enter an academic year such as 2026-2027.')
+    if (!academicYear) return message('Enter an academic year such as 2026-27.')
     setBusy(true)
     try {
       if (!cache.has(academicYear)) {
@@ -384,7 +384,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
   }
   root.querySelector('#resetSavedExamReports').addEventListener('click', () => {
     if (generate.disabled) return
-    yearFilter.value = year
+    yearFilter.value = formatAcademicYear(year)
     search.value = examFilter.value = classFilter.value = sectionFilter.value = ''
     loadReports()
   })
@@ -437,10 +437,10 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     event.preventDefault()
     if (generate.disabled) return
     const selection = Object.fromEntries(new FormData(lookup))
-    const academicYear = selection.year.trim()
+    const academicYear = normalizeAcademicYear(selection.year)
     const { examId, studentId } = selection
     const student = students.find(item => String(item.id) === studentId)
-    if (!validExamYear(academicYear)) return message('Enter an academic year such as 2026-2027.')
+    if (!academicYear) return message('Enter an academic year such as 2026-27.')
     if (!student || !Object.hasOwn(reportTitles, examId)) return
     if (dirty && !confirm('Discard unsaved report details and generate another preview?')) return
 
@@ -487,7 +487,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
           transaction.set(notesRef, record)
           return record
         })
-        cache.delete(academicYear)
+        cache.delete(formatAcademicYear(academicYear))
       }
       if (!root.isConnected) return
       showReport({

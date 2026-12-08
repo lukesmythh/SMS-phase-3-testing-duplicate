@@ -9,7 +9,7 @@ import './style.css'
 import { mountBulkMarks } from './bulkMarks.js'
 import { mountExamReportCards } from './examReportCards.js'
 import { mountExamAttendance } from './examAttendance.js'
-import { mountExaminations } from './examinations.js'
+import { currentAcademicYear, formatAcademicYear, mountExaminations, normalizeAcademicYear } from './examinations.js'
 import { loginUser, watchLogin, logoutUser } from './auth.js'
 import { loadSchoolData, saveSchoolData, assignStudentCode } from './cloudStore.js'
 
@@ -43,7 +43,7 @@ let fees = readData(STORAGE.fees)
 let reports = readData(STORAGE.reports)
 let branding = (() => { try { return JSON.parse(localStorage.getItem(STORAGE.branding) || '{}') } catch { return {} } })()
 let promotions = readData(STORAGE.promotions)
-let activeAcademicYear = localStorage.getItem(STORAGE.academicYear) || academicYear()
+let activeAcademicYear = normalizeAcademicYear(localStorage.getItem(STORAGE.academicYear)) || currentAcademicYear()
 
 let cloudReady = false
 let cloudErrorShown = false
@@ -188,14 +188,6 @@ function escapeHTML(value) {
 
 function money(value) {
   return '₹' + Number(value || 0).toLocaleString('en-IN')
-}
-
-function academicYear() {
-  const d = new Date()
-  const year = d.getFullYear()
-  return d.getMonth() >= 3
-    ? `${year}-${year + 1}`
-    : `${year - 1}-${year}`
 }
 
 function studentName(id) {
@@ -750,7 +742,7 @@ function showLegacyFees() {
             </select>
 
             <label>Academic Year *</label>
-            <input name="academicYear" value="${escapeHTML(activeAcademicYear)}" required>
+            <input name="academicYear" value="${escapeHTML(formatAcademicYear(activeAcademicYear))}" required>
 
             <label>Total Fee (₹) *</label>
             <input name="totalFee" type="number" min="0" step="0.01" required>
@@ -785,7 +777,7 @@ function renderFeeTable(search = '') {
         ${filtered.length ? filtered.map(f => `
           <tr>
             <td>${escapeHTML(studentName(f.studentId))}</td>
-            <td>${escapeHTML(f.academicYear)}</td>
+            <td>${escapeHTML(formatAcademicYear(f.academicYear))}</td>
             <td>${money(f.totalFee)}</td>
             <td>${money(f.amountPaid)}</td>
             <td>${money(Math.max(0, Number(f.totalFee) - Number(f.amountPaid)))}</td>
@@ -812,7 +804,7 @@ function openFeeModal(record = null) {
   form.querySelector('.save-btn').textContent =
     record ? 'Update Fee Record' : 'Save Fee Record'
 
-  form.elements.academicYear.value = record?.academicYear || academicYear()
+  form.elements.academicYear.value = formatAcademicYear(record?.academicYear || currentAcademicYear())
 
   if (record) {
     form.elements.studentId.value = record.studentId
@@ -944,7 +936,7 @@ function showReports() {
       <div class="modal-heading"><h2>Create Annual Report Card</h2><button type="button" class="close-btn" data-close="reportModal">×</button></div>
       <form id="reportForm">
         <label>Student *</label><select name="studentId" required><option value="">Select Student</option>${studentOptions()}</select>
-        <label>Academic Year *</label><input name="academicYear" value="${escapeHTML(activeAcademicYear)}" required>
+        <label>Academic Year *</label><input name="academicYear" value="${escapeHTML(formatAcademicYear(activeAcademicYear))}" required>
         <p class="form-help">Enter one subject per line in this exact order: Subject, Unit I (out of 50), Half Yearly (out of 100), Unit II (out of 50), Annual (out of 100).</p>
         <label>Subject-wise examination marks *</label>
         <textarea name="marks" rows="9" required placeholder="ENGLISH LANGUAGE,40,78,42,85&#10;ENGLISH LITERATURE,38,75,40,82&#10;MATHEMATICS,45,90,48,89"></textarea>
@@ -979,11 +971,11 @@ function calculateReport(marks, passMark) {
 function renderReportTable(search='') {
   const el=document.querySelector('#reportTable'); if(!el)return
   const q=search.toLowerCase().trim(), rows=reports.filter(r=>`${studentName(r.studentId)} ${r.academicYear}`.toLowerCase().includes(q))
-  el.innerHTML=`<table><thead><tr><th>Student</th><th>Academic Year</th><th>Total</th><th>Percentage</th><th>Grade</th><th>Result</th><th>Action</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td>${escapeHTML(studentName(r.studentId))}</td><td>${escapeHTML(r.academicYear)}</td><td>${r.calculation.total}/${r.calculation.maximum}</td><td>${Number(r.calculation.percentage).toFixed(1)}%</td><td>${escapeHTML(r.calculation.grade)}</td><td>${escapeHTML(r.calculation.result)}</td><td class="actions"><button class="primary-btn" data-print-report="${escapeHTML(r.id)}">Print / PDF</button><button class="edit-btn" data-edit-report="${escapeHTML(r.id)}">Edit</button><button class="delete-btn" data-delete-report="${escapeHTML(r.id)}">Delete</button></td></tr>`).join(''):'<tr><td colspan="7">No report cards found.</td></tr>'}</tbody></table>`
+  el.innerHTML=`<table><thead><tr><th>Student</th><th>Academic Year</th><th>Total</th><th>Percentage</th><th>Grade</th><th>Result</th><th>Action</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td>${escapeHTML(studentName(r.studentId))}</td><td>${escapeHTML(formatAcademicYear(r.academicYear))}</td><td>${r.calculation.total}/${r.calculation.maximum}</td><td>${Number(r.calculation.percentage).toFixed(1)}%</td><td>${escapeHTML(r.calculation.grade)}</td><td>${escapeHTML(r.calculation.result)}</td><td class="actions"><button class="primary-btn" data-print-report="${escapeHTML(r.id)}">Print / PDF</button><button class="edit-btn" data-edit-report="${escapeHTML(r.id)}">Edit</button><button class="delete-btn" data-delete-report="${escapeHTML(r.id)}">Delete</button></td></tr>`).join(''):'<tr><td colspan="7">No report cards found.</td></tr>'}</tbody></table>`
 }
 function openReportModal(record=null) {
  const f=document.querySelector('#reportForm'); f.reset(); editingId=record?.id||null
- if(record){f.elements.studentId.value=record.studentId;f.elements.academicYear.value=record.academicYear;f.elements.marks.value=record.marks.map(m=>`${m.subject},${m.unit1??0},${m.halfYearly??0},${m.unit2??0},${m.annual??m.obtained??0}`).join('\n');f.elements.passMark.value=record.passMark;f.elements.attendance.value=record.attendance||'';f.elements.coScholastic.value=(record.coScholastic||[]).map(x=>`${x.subject},${x.half},${x.annual}`).join('\n');f.elements.personality.value=(record.personality||[]).map(x=>`${x.subject},${x.half},${x.annual}`).join('\n');f.elements.rank.value=record.rank||'';f.elements.remarks.value=record.remarks||'';f.elements.teacherName.value=record.teacherName||'';f.elements.principalName.value=record.principalName||''}
+ if(record){f.elements.studentId.value=record.studentId;f.elements.academicYear.value=formatAcademicYear(record.academicYear);f.elements.marks.value=record.marks.map(m=>`${m.subject},${m.unit1??0},${m.halfYearly??0},${m.unit2??0},${m.annual??m.obtained??0}`).join('\n');f.elements.passMark.value=record.passMark;f.elements.attendance.value=record.attendance||'';f.elements.coScholastic.value=(record.coScholastic||[]).map(x=>`${x.subject},${x.half},${x.annual}`).join('\n');f.elements.personality.value=(record.personality||[]).map(x=>`${x.subject},${x.half},${x.annual}`).join('\n');f.elements.rank.value=record.rank||'';f.elements.remarks.value=record.remarks||'';f.elements.teacherName.value=record.teacherName||'';f.elements.principalName.value=record.principalName||''}
  document.querySelector('#reportModal').classList.add('show')
 }
 function parseGradeLines(value){return value.split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{const a=line.split(',').map(x=>x.trim());return {subject:a[0],half:a[1]||'',annual:a[2]||''}})}
@@ -996,7 +988,7 @@ function printReport(id) {
  const printWindow=window.open('','_blank');if(!printWindow){alert('Please allow pop-ups to print report cards.');return}
  printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Report Card - ${esc(s.name||'Student')}</title><style>
  @page{size:A4 portrait;margin:8mm}*{box-sizing:border-box}body{font:10px Arial,sans-serif;color:#202938;margin:0}.sheet{border:1.5px solid #243b60;padding:5px;min-height:278mm}.logo{max-width:135px;max-height:100px;object-fit:contain;display:block;margin:0 auto 4px}.school{text-align:center;color:#345b87;font-size:30px;font-weight:bold;margin:3px 0}.center{text-align:center;margin:3px 0}.title{background:#dce6fa;border-top:1px solid #8798b2;border-bottom:1px solid #8798b2;text-align:center;font-size:15px;font-weight:bold;padding:6px;margin:12px 0 7px}.student{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;margin:8px 0 10px}.student div{border-bottom:1px solid #aaa;padding:4px 2px}.student b{display:inline-block;min-width:110px}.marks,.mini{width:100%;border-collapse:collapse;margin:5px 0 12px}.marks th,.marks td,.mini th,.mini td{border:1px solid #6c7788;padding:4px 3px;text-align:center}.marks th{background:#3e628d;color:white}.marks td:first-child,.marks th:first-child{text-align:left}.marks .summary td{background:#dce6fa;font-weight:bold}.lower{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:8px}.mini th{background:#3e628d;color:white}.remarks{border:1px solid #888;padding:8px;margin-top:12px;min-height:38px}.result{text-align:center;border:1px solid #888;padding:8px;font-weight:bold;margin-top:12px}.sign{display:flex;justify-content:space-between;margin-top:65px}.sign div{width:28%;text-align:center;border-top:1px solid #333;padding-top:5px}.bottom{display:flex;justify-content:space-between;margin-top:10px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
- </style></head><body><div class="sheet">${b.logo?`<img class="logo" src="${b.logo}">`:''}<h1 class="school">${esc(b.schoolName||'YOUR SCHOOL NAME')}</h1><p class="center">${esc(b.address||'School Address')}</p><p class="center">${[b.phone?'Phone: '+b.phone:'',b.email?'Email: '+b.email:'',b.website||'',b.registration?'Govt. Regd No: '+b.registration:'',b.udise?'DISE Code: '+b.udise:''].filter(Boolean).map(esc).join(' | ')}</p>${b.motto?`<p class="center"><i>${esc(b.motto)}</i></p>`:''}<div class="title">${esc(b.reportTitle||'FINAL TERM REPORT CARD')} ${esc(r.academicYear)}</div><div class="student"><div><b>ADMISSION NO.:</b>${esc(s.admissionNo||s.admissionNumber||s.roll||'-')}</div><div><b>STANDARD:</b>${esc(s.className||'-')}</div><div><b>STUDENT'S NAME:</b>${esc(s.name||'-')}</div><div><b>DOB:</b>${esc(s.dob||s.dateOfBirth||'-')}</div><div><b>FATHER'S NAME:</b>${esc(s.fatherName||'-')}</div><div><b>MOTHER'S NAME:</b>${esc(s.motherName||'-')}</div></div><table class="marks"><thead><tr><th>SUBJECTS (Scholastics Area)</th><th>UNIT - I</th><th>HLF YLY</th><th>UNIT - II</th><th>ANNUAL</th><th>F.M.</th><th>M.O.</th><th>PER (%)</th><th>GRADE</th></tr><tr><th>(Max Marks)</th><th>50</th><th>100</th><th>50</th><th>100</th><th>300</th><th></th><th></th><th></th></tr></thead><tbody>${markRows}<tr class="summary"><td>Overall Marks</td>${colTotals.map(x=>`<td>${x}</td>`).join('')}<td>${max}</td><td>${total}</td><td>${pct.toFixed(1)}%</td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr class="summary"><td>Percentage</td>${colTotals.map((x,i)=>`<td>${(x/(m.length*[50,100,50,100][i]||1)*100).toFixed(1)}%</td>`).join('')}<td></td><td></td><td>${pct.toFixed(1)}%</td><td></td></tr><tr class="summary"><td>Grade</td>${colTotals.map((x,i)=>`<td>${grade(x/(m.length*[50,100,50,100][i]||1)*100)}</td>`).join('')}<td></td><td></td><td></td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr><td>Rank</td><td colspan="8">${esc(r.rank||'-')}</td></tr></tbody></table><div class="lower"><div><table class="mini"><tr><th colspan="3">ATTENDANCE</th></tr><tr><th></th><th>HLF YLY</th><th>ANNUAL</th></tr><tr><td>Present days / Working days</td><td>${esc(r.attendance||'-')}</td><td>${esc(r.attendance||'-')}</td></tr></table><table class="mini"><tr><th colspan="3">SUBJECTS (Co-Scholastic Area)</th></tr><tr><th></th><th>HLF YLY</th><th>ANNUAL</th></tr>${(r.coScholastic||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div><div><table class="mini"><tr><th colspan="3">SUBJECTS (Personality Development)</th></tr><tr><th></th><th>HLF YLY</th><th>ANNUAL</th></tr>${(r.personality||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div></div><div class="remarks"><b>Remarks:</b> ${esc(r.remarks||'-')}</div><div class="result">Results: ${esc(r.calculation?.result||'-')}</div><div class="bottom"><span>Date: ${new Date().toLocaleDateString('en-GB')}</span></div><div class="sign"><div>Signature of Class Teacher<br>${esc(r.teacherName||'')}</div><div></div><div>Signature of Principal<br>${esc(r.principalName||b.principal||'')}</div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`)
+ </style></head><body><div class="sheet">${b.logo?`<img class="logo" src="${b.logo}">`:''}<h1 class="school">${esc(b.schoolName||'YOUR SCHOOL NAME')}</h1><p class="center">${esc(b.address||'School Address')}</p><p class="center">${[b.phone?'Phone: '+b.phone:'',b.email?'Email: '+b.email:'',b.website||'',b.registration?'Govt. Regd No: '+b.registration:'',b.udise?'DISE Code: '+b.udise:''].filter(Boolean).map(esc).join(' | ')}</p>${b.motto?`<p class="center"><i>${esc(b.motto)}</i></p>`:''}<div class="title">${esc(b.reportTitle||'FINAL TERM REPORT CARD')} ${esc(formatAcademicYear(r.academicYear))}</div><div class="student"><div><b>ADMISSION NO.:</b>${esc(s.admissionNo||s.admissionNumber||s.roll||'-')}</div><div><b>STANDARD:</b>${esc(s.className||'-')}</div><div><b>STUDENT'S NAME:</b>${esc(s.name||'-')}</div><div><b>DOB:</b>${esc(s.dob||s.dateOfBirth||'-')}</div><div><b>FATHER'S NAME:</b>${esc(s.fatherName||'-')}</div><div><b>MOTHER'S NAME:</b>${esc(s.motherName||'-')}</div></div><table class="marks"><thead><tr><th>SUBJECTS (Scholastics Area)</th><th>Unit-I</th><th>Term-I</th><th>Unit-II</th><th>Term-II</th><th>F.M.</th><th>M.O.</th><th>PER (%)</th><th>GRADE</th></tr><tr><th>(Max Marks)</th><th>50</th><th>100</th><th>50</th><th>100</th><th>300</th><th></th><th></th><th></th></tr></thead><tbody>${markRows}<tr class="summary"><td>Overall Marks</td>${colTotals.map(x=>`<td>${x}</td>`).join('')}<td>${max}</td><td>${total}</td><td>${pct.toFixed(1)}%</td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr class="summary"><td>Percentage</td>${colTotals.map((x,i)=>`<td>${(x/(m.length*[50,100,50,100][i]||1)*100).toFixed(1)}%</td>`).join('')}<td></td><td></td><td>${pct.toFixed(1)}%</td><td></td></tr><tr class="summary"><td>Grade</td>${colTotals.map((x,i)=>`<td>${grade(x/(m.length*[50,100,50,100][i]||1)*100)}</td>`).join('')}<td></td><td></td><td></td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr><td>Rank</td><td colspan="8">${esc(r.rank||'-')}</td></tr></tbody></table><div class="lower"><div><table class="mini"><tr><th colspan="3">ATTENDANCE</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr><tr><td>Present days / Working days</td><td>${esc(r.attendance||'-')}</td><td>${esc(r.attendance||'-')}</td></tr></table><table class="mini"><tr><th colspan="3">SUBJECTS (Co-Scholastic Area)</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr>${(r.coScholastic||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div><div><table class="mini"><tr><th colspan="3">SUBJECTS (Personality Development)</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr>${(r.personality||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div></div><div class="remarks"><b>Remarks:</b> ${esc(r.remarks||'-')}</div><div class="result">Results: ${esc(r.calculation?.result||'-')}</div><div class="bottom"><span>Date: ${new Date().toLocaleDateString('en-GB')}</span></div><div class="sign"><div>Signature of Class Teacher<br>${esc(r.teacherName||'')}</div><div></div><div>Signature of Principal<br>${esc(r.principalName||b.principal||'')}</div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`)
  printWindow.document.close()
 }
 
@@ -1027,15 +1019,15 @@ function showPromotion() {
     <section class="panel promotion-panel">
       <h3>Academic year settings</h3>
       <p>Choose the active academic year. Changing it does not modify previous records.</p>
-      <div class="inline-fields"><label>Active academic year<input id="activeAcademicYear" value="${escapeHTML(activeAcademicYear)}"></label><button class="primary-btn" id="saveAcademicYearBtn">Save Academic Year</button></div>
-      <p class="muted">Suggested next year: ${escapeHTML(nextYear)}</p>
+      <div class="inline-fields"><label>Active academic year<input id="activeAcademicYear" value="${escapeHTML(formatAcademicYear(activeAcademicYear))}"></label><button class="primary-btn" id="saveAcademicYearBtn">Save Academic Year</button></div>
+      <p class="muted">Suggested next year: ${escapeHTML(formatAcademicYear(nextYear))}</p>
     </section>
     <section class="panel promotion-panel">
       <h3>Bulk class promotion</h3>
       <div class="promotion-grid">
         <label>From class<select id="bulkFromClass"><option value="">Select current class</option>${classNames.map(c=>`<option>${escapeHTML(c)}</option>`).join('')}</select></label>
         <label>To class<select id="bulkToClass"><option value="">Select destination class</option>${classNames.map(c=>`<option>${escapeHTML(c)}</option>`).join('')}</select></label>
-        <label>Next academic year<input id="bulkToYear" value="${escapeHTML(nextYear)}"></label>
+        <label>Next academic year<input id="bulkToYear" value="${escapeHTML(formatAcademicYear(nextYear))}"></label>
         <label>Action<select id="bulkStatus"><option value="Promoted">Promote selected</option><option value="Repeated">Repeat in same class</option><option value="Transferred">Mark transferred</option></select></label>
       </div>
       <div id="bulkStudentList" class="table-scroll"><p class="muted">Choose a current class to load its students.</p></div>
@@ -1046,7 +1038,7 @@ function showPromotion() {
       <div class="promotion-grid">
         <label>Student<select id="individualStudent"><option value="">Select student</option>${activeStudents.map(s=>`<option value="${escapeHTML(s.id)}">${escapeHTML(s.name)} — ${escapeHTML(s.roll)} (${escapeHTML(s.className)})</option>`).join('')}</select></label>
         <label>Destination class<select id="individualToClass"><option value="">Select destination</option>${classNames.map(c=>`<option>${escapeHTML(c)}</option>`).join('')}</select></label>
-        <label>Next academic year<input id="individualToYear" value="${escapeHTML(nextYear)}"></label>
+        <label>Next academic year<input id="individualToYear" value="${escapeHTML(formatAcademicYear(nextYear))}"></label>
         <label>Action<select id="individualStatus"><option value="Promoted">Promoted</option><option value="Repeated">Repeated</option><option value="Transferred">Transferred</option></select></label>
       </div>
       <label>Remarks<textarea id="individualRemarks" rows="2" placeholder="Optional remarks"></textarea></label>
@@ -1095,7 +1087,7 @@ function renderPromotionHistory(search='') {
   const el = document.querySelector('#promotionHistory'); if (!el) return
   const q = search.toLowerCase().trim()
   const rows = [...promotions].reverse().filter(p => `${p.studentName} ${p.roll} ${p.fromClass} ${p.toClass} ${p.fromYear} ${p.toYear} ${p.status}`.toLowerCase().includes(q))
-  el.innerHTML = `<table><thead><tr><th>Student</th><th>From</th><th>To</th><th>Academic year</th><th>Status</th><th>Date</th></tr></thead><tbody>${rows.length ? rows.map(p=>`<tr><td>${escapeHTML(p.studentName)} (${escapeHTML(p.roll)})</td><td>${escapeHTML(p.fromClass)}</td><td>${escapeHTML(p.toClass)}</td><td>${escapeHTML(p.fromYear)} → ${escapeHTML(p.toYear)}</td><td><span class="status-pill ${p.status.toLowerCase()}">${escapeHTML(p.status)}</span></td><td>${escapeHTML(p.date)}</td></tr>`).join('') : '<tr><td colspan="6">No promotion history yet.</td></tr>'}</tbody></table>`
+  el.innerHTML = `<table><thead><tr><th>Student</th><th>From</th><th>To</th><th>Academic year</th><th>Status</th><th>Date</th></tr></thead><tbody>${rows.length ? rows.map(p=>`<tr><td>${escapeHTML(p.studentName)} (${escapeHTML(p.roll)})</td><td>${escapeHTML(p.fromClass)}</td><td>${escapeHTML(p.toClass)}</td><td>${escapeHTML(formatAcademicYear(p.fromYear))} → ${escapeHTML(formatAcademicYear(p.toYear))}</td><td><span class="status-pill ${p.status.toLowerCase()}">${escapeHTML(p.status)}</span></td><td>${escapeHTML(p.date)}</td></tr>`).join('') : '<tr><td colspan="6">No promotion history yet.</td></tr>'}</tbody></table>`
 }
 
 // ==========================================
@@ -1223,8 +1215,8 @@ app.addEventListener('click', async event => {
   }
 
   if (event.target.closest('#saveAcademicYearBtn')) {
-    const value = document.querySelector('#activeAcademicYear')?.value.trim()
-    if (!value) return alert('Enter an academic year, for example 2026-2027.')
+    const value = normalizeAcademicYear(document.querySelector('#activeAcademicYear')?.value)
+    if (!value) return alert('Enter an academic year, for example 2026-27.')
     activeAcademicYear = value
     saveData(STORAGE.academicYear, value)
     alert('Active academic year saved.')
@@ -1235,7 +1227,8 @@ app.addEventListener('click', async event => {
     const ids = [...document.querySelectorAll('.bulk-student-check:checked')].map(x=>x.value)
     const status = document.querySelector('#bulkStatus').value
     const toClass = document.querySelector('#bulkToClass').value
-    const toYear = document.querySelector('#bulkToYear').value
+    const toYear = normalizeAcademicYear(document.querySelector('#bulkToYear').value)
+    if (!toYear) return alert('Enter a next academic year such as 2027-28.')
     if (!ids.length) return alert('Select at least one student.')
     if (status === 'Promoted' && !toClass) return alert('Select a destination class.')
     if (!confirm(`Apply ${status.toLowerCase()} to ${ids.length} selected student(s) for ${toYear}?`)) return
@@ -1252,7 +1245,7 @@ app.addEventListener('click', async event => {
     const id = document.querySelector('#individualStudent').value
     const status = document.querySelector('#individualStatus').value
     const toClass = document.querySelector('#individualToClass').value
-    const toYear = document.querySelector('#individualToYear').value
+    const toYear = normalizeAcademicYear(document.querySelector('#individualToYear').value)
     const remarks = document.querySelector('#individualRemarks').value
     try {
       applyPromotion(students.find(s=>s.id===id), status, toClass, toYear, remarks)
@@ -1385,6 +1378,9 @@ app.addEventListener('submit', async event => {
   const form = event.target
   const formData = new FormData(form)
   const record = Object.fromEntries(formData.entries())
+  if (typeof record.academicYear === 'string') {
+    record.academicYear = normalizeAcademicYear(record.academicYear) || record.academicYear.trim()
+  }
 
   if (form.id === 'studentForm') {
     event.preventDefault()
@@ -1452,7 +1448,7 @@ app.addEventListener('submit', async event => {
 
     const duplicate = fees.some(f =>
       f.studentId === record.studentId &&
-      f.academicYear === record.academicYear &&
+      (normalizeAcademicYear(f.academicYear) || f.academicYear) === record.academicYear &&
       f.id !== editingId
     )
     if (duplicate) return alert('A fee record already exists for this student and academic year. Edit that record instead.')
@@ -1529,7 +1525,7 @@ app.addEventListener('submit', async event => {
 
     const duplicate = reports.some(r =>
       r.studentId === record.studentId &&
-      r.academicYear === record.academicYear &&
+      (normalizeAcademicYear(r.academicYear) || r.academicYear) === record.academicYear &&
       r.id !== editingId
     )
     if (duplicate) return alert('A report card already exists for this student and academic year. Edit the existing report instead.')
@@ -1599,7 +1595,7 @@ watchLogin(async (user) => {
       promotions = cloud.promotions
       // The logo remains in this browser for now; other branding settings sync to Firestore.
       branding = { ...(cloud.branding.id ? cloud.branding : branding), logo: branding.logo || '' }
-      activeAcademicYear = cloud.academicYear || academicYear()
+      activeAcademicYear = normalizeAcademicYear(cloud.academicYear) || currentAcademicYear()
 
       localStorage.setItem(STORAGE.students, JSON.stringify(students))
       localStorage.setItem(STORAGE.classes, JSON.stringify(classes))
