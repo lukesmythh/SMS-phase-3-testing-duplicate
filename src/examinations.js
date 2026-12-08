@@ -2,19 +2,34 @@ import { doc, getDocFromServer, runTransaction, serverTimestamp } from 'firebase
 import { db } from './firebase.js'
 
 export const examinations = {
-  'first-term': 'First Term Examination',
-  'half-yearly': 'Half-Yearly Examination',
-  'second-term': 'Second Term Examination',
-  annual: 'Annual Examination'
+  'first-term': 'Unit-I',
+  'half-yearly': 'Term-I',
+  'second-term': 'Unit-II',
+  annual: 'Term-II'
 }
 
 export function examResultRef(academicYear, examId, studentId) {
   return doc(db, 'school_exam_results', `${academicYear}_${examId}_${encodeURIComponent(studentId)}`)
 }
 
-export function validExamYear(year) {
-  const [start, end] = year.split('-').map(Number)
-  return /^\d{4}-\d{4}$/.test(year) && end === start + 1
+export function normalizeAcademicYear(value) {
+  const match = String(value ?? '').trim().match(/^(\d{4})-(\d{2}|\d{4})$/)
+  if (!match) return ''
+  const end = String(Number(match[1]) + 1)
+  if (end.length !== 4 || match[2] !== (match[2].length === 2 ? end.slice(-2) : end)) return ''
+  return `${match[1]}-${end}`
+}
+
+export function formatAcademicYear(value) {
+  const year = normalizeAcademicYear(value)
+  return year ? `${year.slice(0, 4)}-${year.slice(-2)}` : value
+}
+
+export function currentAcademicYear(date = new Date()) {
+  const year = Number(new Intl.DateTimeFormat('en-IN', {
+    year: 'numeric', timeZone: 'Asia/Kolkata'
+  }).format(date))
+  return `${year}-${year + 1}`
 }
 
 export function parseExaminationMarks(text) {
@@ -43,7 +58,7 @@ export function mountExaminations(root, { year, students, escapeHTML, calculateR
     <form id="examLookup">
       <div class="promotion-grid">
         <label>Academic year
-          <input name="academicYear" value="${escapeHTML(year)}" required placeholder="2026-2027">
+          <input name="academicYear" value="${escapeHTML(formatAcademicYear(year))}" required placeholder="2026-27">
         </label>
         <label>Examination
           <select name="examId" required>
@@ -76,9 +91,9 @@ export function mountExaminations(root, { year, students, escapeHTML, calculateR
   lookup.addEventListener('submit', async event => {
     event.preventDefault()
     const selection = Object.fromEntries(new FormData(lookup))
-    const academicYear = selection.academicYear.trim()
-    if (!validExamYear(academicYear)) {
-      showStatus('Enter an academic year such as 2026-2027.')
+    const academicYear = normalizeAcademicYear(selection.academicYear)
+    if (!academicYear) {
+      showStatus('Enter an academic year such as 2026-27.')
       return
     }
 
@@ -110,8 +125,8 @@ export function mountExaminations(root, { year, students, escapeHTML, calculateR
     let version = existing?.version
     unsavedChanges = false
     editor.innerHTML = `
-      <h3>${examinations[examId]} · ${escapeHTML(student.name)} · ${academicYear}</h3>
-      <p>Attendance period: ${examinations[examId]} · ${academicYear}</p>
+      <h3>${examinations[examId]} · ${escapeHTML(student.name)} · ${formatAcademicYear(academicYear)}</h3>
+      <p>Attendance period: ${examinations[examId]} · ${formatAcademicYear(academicYear)}</p>
       <form id="examResult">
         <label>Subject marks
           <textarea name="marks" rows="6" maxlength="10000" required aria-describedby="marksFormat"
