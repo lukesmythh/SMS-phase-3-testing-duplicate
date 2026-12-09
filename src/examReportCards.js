@@ -143,7 +143,7 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
     ['Section', student.section],
     ['DOB', student.dob || student.dateOfBirth],
     ['Roll number', student.roll],
-    ["Father / guardian", student.fatherName || student.guardian],
+    ["Father's Name", student.fatherName ?? student.guardian],
     ["Mother's Name", student.motherName]
   ]
   const contacts = [
