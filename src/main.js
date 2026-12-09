@@ -266,7 +266,7 @@ function layout(page, title, subtitle, content) {
 </button>
         </header>
         ${content}
-        <footer>© ${feeDate().slice(0, 4)} Kids Enlighten Academy<br>Made with ❤️ by <strong>SmythWorld IT Solutions</strong></footer>
+        <footer>© ${feeDate().slice(0, 4)} Kids Enlighten Academy<br>Made with ❤️ by <strong><a href="https://smythworld.netlify.app/" target="_blank" rel="noopener noreferrer">SmythWorld IT Solutions</a></strong></footer>
       </main>
       </div>
       `
@@ -424,11 +424,14 @@ function showStudents() {
             <label>Date of Birth</label>
             <input type="date" name="dob">
 
-            <label>Parent / Guardian Name</label>
-            <input name="guardian">
+            <label for="studentFatherName">Father's Name</label>
+            <input id="studentFatherName" name="fatherName">
 
             <label for="studentMotherName">Mother's Name</label>
             <input id="studentMotherName" name="motherName" maxlength="120">
+
+            <label for="studentGuardianName">Guardian Name (optional)</label>
+            <input id="studentGuardianName" name="guardian">
 
             <label>Phone Number</label>
             <input name="phone" type="tel">
@@ -514,6 +517,10 @@ function openStudentModal(student = null) {
     Object.entries(student).forEach(([key, value]) => {
       if (form.elements[key]) form.elements[key].value = value ?? ''
     })
+    if (student.fatherName == null) {
+      form.elements.fatherName.value = student.guardian ?? ''
+      form.elements.guardian.value = ''
+    }
   }
 
   document.querySelector('#studentModal').classList.add('show')
@@ -1384,7 +1391,9 @@ app.addEventListener('submit', async event => {
 
   if (form.id === 'studentForm') {
     event.preventDefault()
-    record.motherName = record.motherName.trim()
+    for (const field of ['fatherName', 'motherName', 'guardian']) {
+      record[field] = record[field].trim()
+    }
     record.name = record.name.trim()
     record.roll = record.roll.trim()
 
@@ -1543,7 +1552,7 @@ app.addEventListener('submit', async event => {
           className: st.className || '',
           dob: st.dob || '',
           dateOfBirth: st.dateOfBirth || '',
-          fatherName: st.fatherName || '',
+          fatherName: st.fatherName ?? st.guardian ?? '',
           phone: st.phone || '',
           mobile: st.mobile || ''
         }

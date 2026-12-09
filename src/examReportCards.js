@@ -8,6 +8,12 @@ const examIds = Object.keys(examinations)
 const periodColumns = Object.values(examinations)
 const attendanceIds = ['half-yearly', 'annual']
 const periodNames = examinations
+const personalityTraits = [
+  ['courteousness', 'Courteousness & Obedience'],
+  ['confidence', 'Confidence'],
+  ['neatness', 'Neatness'],
+  ['regularity', 'Regularity and Punctuality']
+]
 const reportTitles = Object.fromEntries(examIds.map(id => [
   id, id === 'annual' ? 'Final Term Report Card' : `${periodNames[id]} Report Card`
 ]))
@@ -41,6 +47,30 @@ const formatPercent = value => value == null ? '—' : `${value.toFixed(1)}%`
 
 function reportNotesRef(academicYear, examId, studentId) {
   return doc(db, 'school_exam_report_notes', `${academicYear}_${examId}_${encodeURIComponent(studentId)}`)
+}
+
+const normalizeTrait = name => String(name ?? '').toLowerCase().replace(/\band\b/g, '&').replace(/[^a-z]/g, '')
+
+function termPersonalityGrades(saved) {
+  return Object.fromEntries(personalityTraits.map(([key, label]) => [
+    key, saved?.personalityGrades?.[key] ??
+      saved?.personality?.find(({ name }) => normalizeTrait(name) === normalizeTrait(label))?.grade ?? ''
+  ]))
+}
+
+async function loadOtherTermReport(year, examId, studentId) {
+  if (!attendanceIds.includes(examId)) return null
+  const id = attendanceIds.find(term => term !== examId)
+  const ref = reportNotesRef(year, id, studentId)
+  return { id, ref, data: (await getDocFromServer(ref)).data() }
+}
+
+function reportFamilyNames(student) {
+  return {
+    fatherName: student.fatherName ?? student.guardian ?? '',
+    guardian: student.fatherName == null ? '' : student.guardian ?? '',
+    motherName: student.motherName ?? ''
+  }
 }
 
 function reportDetails(saved, result) {
@@ -135,6 +165,16 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
       : '<tr><td colspan="2">—</td></tr>'
   }
 
+  const personalityTable = notes.termGrades ? `
+    <thead><tr><th colspan="3">SUBJECTS (Personality Development)</th></tr>
+      <tr><th scope="col">Trait</th>${attendanceIds.map(id => `<th scope="col">${e(periodNames[id])}</th>`).join('')}</tr></thead>
+    <tbody>${personalityTraits.map(([key, label]) => `<tr><th scope="row">${e(label)}</th>${attendanceIds.map(id => `<td>${e(notes.termGrades[id][key] || '—')}</td>`).join('')}</tr>`).join('')}
+    ${(notes.personality ?? []).filter(({ name }) => !personalityTraits.some(([, label]) =>
+      normalizeTrait(name) === normalizeTrait(label))).map(({ name, grade }) =>
+      `<tr><th scope="row">${e(name)}</th>${attendanceIds.map(id => `<td>${e(id === examId ? grade : '—')}</td>`).join('')}</tr>`).join('')}</tbody>`
+    : `<thead><tr><th colspan="2">SUBJECTS (Personality Development)</th></tr></thead>
+      <tbody>${gradeRows(notes.personality)}</tbody>`
+
   return `
     <img class="legacy-report-watermark" src="${e(logo)}" alt="" aria-hidden="true">
     <div class="legacy-report-heading">
@@ -189,8 +229,7 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
         </table>
       </div>
       <table class="legacy-report-mini">
-        <thead><tr><th colspan="2">SUBJECTS (Personality Development)</th></tr></thead>
-        <tbody>${gradeRows(notes.personality)}</tbody>
+        ${personalityTable}
       </table>
     </div>
     <section class="legacy-report-remarks">
@@ -410,7 +449,12 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     setBusy(true)
     message('Loading linked report records…')
     try {
-      const linked = await loadLinkedRecords(snapshot.academicYear, snapshot.examId, studentId)
+      const reference = reportNotesRef(snapshot.academicYear, snapshot.examId, studentId)
+      const [linked, otherTerm, freshNotes] = await Promise.all([
+        loadLinkedRecords(snapshot.academicYear, snapshot.examId, studentId),
+        loadOtherTermReport(snapshot.academicYear, snapshot.examId, studentId),
+        getDocFromServer(reference).then(doc => doc.data())
+      ])
       if (!root.isConnected) return
       switchView('report')
       showReport({
@@ -418,10 +462,13 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         result: linked.results[snapshot.examId] || snapshot.result,
         periodResults: linked.results,
         termAttendance: linked.termAttendance,
-        student: { ...snapshot.student, motherName: linked.student ? linked.student.motherName ?? '' : snapshot.student.motherName ?? '' },
+        student: {
+          ...snapshot.student,
+          ...(linked.student && reportFamilyNames(linked.student))
+        },
         title: reportTitles[snapshot.examId],
         branding: { ...snapshot.branding, logo: branding.logo }, escapeHTML: e
-      }, reportNotesRef(snapshot.academicYear, snapshot.examId, studentId), entry)
+      }, reference, freshNotes ?? entry, otherTerm)
       message('Saved report opened with linked marks and attendance.')
       output.querySelector('#backToSavedExamReports')?.focus()
     } catch (error) {
@@ -450,10 +497,11 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     message('Loading marks and attendance…')
     try {
       const notesRef = reportNotesRef(academicYear, examId, studentId)
-      const [linked, notes, savedBranding] = await Promise.all([
+      const [linked, notes, savedBranding, otherTerm] = await Promise.all([
         loadLinkedRecords(academicYear, examId, studentId),
         getDocFromServer(notesRef).then(doc => doc.data()),
-        getDocFromServer(doc(db, 'school_branding', 'current')).then(doc => doc.data())
+        getDocFromServer(doc(db, 'school_branding', 'current')).then(doc => doc.data()),
+        loadOtherTermReport(academicYear, examId, studentId)
       ])
       const result = linked.results[examId] ?? (
         examId === 'annual' && Object.values(linked.results).some(Boolean)
@@ -470,8 +518,10 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         examId, academicYear, issuedOn: new Date().toISOString(),
         student: { ...Object.fromEntries([
           'id', 'name', 'className', 'section', 'roll', 'admissionNo', 'admissionNumber',
-          'studentCode', 'dob', 'dateOfBirth', 'fatherName', 'guardian'
-        ].filter(key => student[key] != null).map(key => [key, student[key]])), motherName: (linked.student ?? student).motherName ?? '' },
+          'studentCode', 'dob', 'dateOfBirth'
+        ].filter(key => student[key] != null).map(key => [key, student[key]])),
+          ...reportFamilyNames(linked.student ?? student)
+        },
         result: { marks: result.marks, calculation: result.calculation, passMark: result.passMark ?? 33 },
         periodResults: linked.results, termAttendance: linked.termAttendance, branding: schoolDetails
       }
@@ -481,7 +531,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
           const current = (await transaction.get(notesRef)).data()
           if (current?.snapshot) return current
           const record = {
-            ...reportDetails(current, result), studentId, academicYear, snapshot,
+            ...current, ...reportDetails(current, result), studentId, academicYear, snapshot,
             version: crypto.randomUUID(), updatedAt: serverTimestamp()
           }
           transaction.set(notesRef, record)
@@ -493,7 +543,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
       showReport({
         ...snapshot, issuedOn: saved.snapshot.issuedOn, title: reportTitles[examId],
         branding: { ...schoolDetails, logo: branding.logo }, escapeHTML: e
-      }, notesRef, saved)
+      }, notesRef, saved, otherTerm)
       const messageText = notes?.snapshot
         ? 'Preview generated. Save report details to update the saved copy with current marks and attendance.'
         : 'Report card saved. Reopen it anytime from Saved report cards.'
@@ -507,19 +557,42 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     }
   })
 
-  function showReport(report, reference, savedNotes) {
+  function showReport(report, reference, savedNotes, otherTerm) {
     let version = savedNotes?.version
+    let otherVersion = otherTerm?.data?.version
     let notes = reportDetails(savedNotes, report.result)
+    if (otherTerm) {
+      notes.termGrades = {
+        [report.examId]: termPersonalityGrades(savedNotes),
+        [otherTerm.id]: termPersonalityGrades(otherTerm.data)
+      }
+    }
+    const gradeField = (id, key) => `personality-${id}-${key}`
+    const personalityEditor = otherTerm ? `
+      <fieldset>
+        <legend>Subject (Personality Development)</legend>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Trait</th>${attendanceIds.map(id => `<th scope="col">${e(periodNames[id])}</th>`).join('')}</tr></thead>
+            <tbody>${personalityTraits.map(([key, label]) => `
+              <tr><th scope="row">${e(label)}</th>
+                ${attendanceIds.map(id => `<td><input type="text" name="${gradeField(id, key)}"
+                  aria-label="${e(label + ' ' + periodNames[id])}" size="6" maxlength="12"></td>`).join('')}
+              </tr>`).join('')}</tbody>
+          </table>
+        </div>
+      </fieldset>` : ''
     output.innerHTML = `
       <button type="button" class="edit-btn exam-report-controls" id="backToSavedExamReports">Back to Saved Reports</button>
       <form class="exam-report-controls">
         <h3>Report card details</h3>
-        <p>Enter one activity or trait and grade per line, separated by a comma.</p>
+        <p>Enter one activity and grade per line in Co-Scholastic Area, separated by a comma.</p>
         <div class="promotion-grid">
           <label>Co-Scholastic Area <textarea name="coScholastic" rows="3" maxlength="2000" placeholder="Drawing,A"></textarea></label>
-          <label>Personality Development <textarea name="personality" rows="3" maxlength="2000" placeholder="Confidence,A+"></textarea></label>
+          ${otherTerm ? '' : '<label>Personality Development <textarea name="personality" rows="3" maxlength="2000" placeholder="Confidence,A+"></textarea></label>'}
           <label>Remarks <textarea name="remarks" rows="3" maxlength="4001"></textarea></label>
         </div>
+        ${personalityEditor}
         <button type="submit" class="primary-btn">Save report details</button>
         <button type="button" class="primary-btn" id="printExamReport">Print / Save as PDF</button>
       </form>
@@ -529,8 +602,13 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     const sheet = output.querySelector('article')
     const print = output.querySelector('#printExamReport')
     form.elements.remarks.value = notes.remarks
-    for (const field of ['coScholastic', 'personality']) {
+    for (const field of otherTerm ? ['coScholastic'] : ['coScholastic', 'personality']) {
       form.elements[field].value = notes[field].map(({ name, grade }) => `${name},${grade}`).join('\n')
+    }
+    if (otherTerm) {
+      for (const id of attendanceIds) {
+        for (const [key] of personalityTraits) form.elements[gradeField(id, key)].value = notes.termGrades[id][key]
+      }
     }
     sheet.innerHTML = renderExamReportCard({ ...report, notes })
     print.addEventListener('click', () => window.print())
@@ -543,17 +621,23 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     form.addEventListener('submit', async event => {
       event.preventDefault()
       if (generate.disabled) return
-      const { remarks, coScholastic, personality } = Object.fromEntries(new FormData(form))
+      const inputs = Object.fromEntries(new FormData(form))
+      const { remarks, coScholastic, personality } = inputs
       let nextNotes
       try {
         nextNotes = {
           remarks: remarks.trim(),
           coScholastic: parseReportGrades(coScholastic, 'Co-Scholastic Area'),
-          personality: parseReportGrades(personality, 'Personality Development')
+          personality: otherTerm ? notes.personality : parseReportGrades(personality, 'Personality Development')
         }
       } catch (error) {
         return message(error.message)
       }
+      const termGrades = otherTerm ? Object.fromEntries(attendanceIds.map(id => [
+        id, Object.fromEntries(personalityTraits.map(([key]) => [key, inputs[gradeField(id, key)].trim()]))
+      ])) : null
+      const otherTermChanged = otherTerm && personalityTraits.some(([key]) =>
+        termGrades[otherTerm.id][key] !== notes.termGrades[otherTerm.id][key])
       const nextVersion = crypto.randomUUID()
       for (const control of form.elements) control.disabled = true
       setBusy(true)
@@ -562,15 +646,25 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         await runTransaction(db, async transaction => {
           const current = await transaction.get(reference)
           if (current.data()?.version !== version) throw Error('exam-report-notes-changed')
+          if (otherTermChanged) {
+            const otherRecord = (await transaction.get(otherTerm.ref)).data()
+            if (otherRecord?.version !== otherVersion) throw Error('exam-report-notes-changed')
+            transaction.set(otherTerm.ref, {
+              studentId: savedNotes.studentId, academicYear: report.academicYear,
+              personalityGrades: termGrades[otherTerm.id], version: nextVersion, updatedAt: serverTimestamp()
+            }, { merge: true })
+          }
           const { branding: { logo, ...schoolDetails }, escapeHTML, title, attendance: legacyAttendance, ...snapshot } = report
           transaction.set(reference, {
-            ...nextNotes, studentId: savedNotes.studentId, academicYear: report.academicYear,
+            ...current.data(), ...nextNotes, studentId: savedNotes.studentId, academicYear: report.academicYear,
+            ...(termGrades && { personalityGrades: termGrades[report.examId] }),
             snapshot: { ...snapshot, branding: schoolDetails },
             version: nextVersion, updatedAt: serverTimestamp()
           })
         })
         version = nextVersion
-        notes = nextNotes
+        if (otherTermChanged) otherVersion = nextVersion
+        notes = termGrades ? { ...nextNotes, termGrades } : nextNotes
         dirty = false
         sheet.innerHTML = renderExamReportCard({ ...report, notes })
         cache.delete(report.academicYear)
