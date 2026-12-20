@@ -1,0 +1,8 @@
+#kea-install,#kea-help button{display:flex;align-items:center;justify-content:center;gap:8px;width:fit-content;max-width:100%;padding:10px 18px;margin:12px auto;border:1px solid #c6d3e3;background:#fff;color:#172f51;font:600 14px/1.4 system-ui;border-radius:9px;cursor:pointer}
+#kea-install:hover,#kea-help button{background:#172f51;color:white}
+#kea-help{width:min(340px,80vw);padding:24px;border:none;border-radius:16px;color:#172f51;font:15px/1.6 system-ui;text-align:center}
+#kea-help::backdrop{background:#0e223b88}
+#kea-help h2{margin:8px 0;font-size:22px}
+#kea-help small{display:block;color:#51647a}
+#kea-offline{position:sticky;top:0;z-index:10000;background:#fff2cd;color:#64430c;padding:9px 16px;text-align:center;font:600 14px/1.5 system-ui}
+@media print{#kea-install,#kea-offline,#kea-help{display:none!important}}

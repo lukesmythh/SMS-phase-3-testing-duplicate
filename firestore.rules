@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed(){return request.auth != null;}
+  function admin(){return signed() && exists(/databases/$(database)/documents/school_admins/$(request.auth.uid)) && get(/databases/$(database)/documents/school_admins/$(request.auth.uid)).data.active == true;}
+  function teacher(){return get(/databases/$(database)/documents/school_teachers/$(request.auth.uid)).data;}
+  function active(){return signed() && teacher().active == true;}
+  function assigned(s){return active() && teacher().access[s.className][s.section] == true;}
+  function student(id){return get(/databases/$(database)/documents/school_students/$(id)).data;}
+  match /school_admins/{id} {
+    allow get: if signed() && request.auth.uid == id;
+  }
+  match /{name}/{id} {
+    allow read,write: if name != 'school_admins' && admin();
+  }
+  match /school_teachers/{id} {allow get: if signed() && request.auth.uid == id;}
+  match /school_academic_year/current {allow get: if active();}
+  match /school_calendar/{id} { allow read: if active(); }
+  match /school_students/{id} {allow read: if assigned(resource.data);}
+  match /school_attendance/{id} {
+   allow read: if assigned(student(resource.data.studentId));
+   allow create: if assigned(student(request.resource.data.studentId))
+    && request.resource.data.keys().hasOnly(['studentId','date','status'])
+    && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+    && id == request.resource.data.studentId + '_' + request.resource.data.date
+    && request.resource.data.status in ['Present','Absent','Late'];
+  }
+  match /staff_entries/{id} {
+   allow read: if active() && resource.data.uid == request.auth.uid;
+   allow create: if active() && request.resource.data.uid == request.auth.uid
+    && id.matches('[a-zA-Z0-9]{20}')
+    && request.resource.data.details is string && request.resource.data.date is string
+    && request.resource.data.created is string
+    && ((request.resource.data.kind in ['Correction','Marks','Leave'] && request.resource.data.state == 'Pending')
+    || (request.resource.data.kind == 'Homework' && request.resource.data.state == 'Open'));
+   allow update: if active() && resource.data.uid == request.auth.uid && resource.data.kind == 'Homework'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']) && request.resource.data.state == 'Closed';
+  }
+ }
+}

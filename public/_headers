@@ -1,2 +1,20 @@
 /*
   Content-Security-Policy: script-src 'self' 'sha256-XsEvYQeI61UwT9Mz4WdasBY8eAeHqQfnMuYdrCWz23s='
+
+/sw.js
+  Cache-Control: no-cache, must-revalidate
+
+/install.js
+  Cache-Control: no-cache, must-revalidate
+
+/install.css
+  Cache-Control: no-cache, must-revalidate
+
+/manifest.webmanifest
+  Cache-Control: no-cache, must-revalidate
+
+/index.html
+  Cache-Control: no-cache, must-revalidate
+
+/offline.html
+  Cache-Control: no-cache, must-revalidate
