@@ -18,7 +18,9 @@ const COLLECTIONS = {
   school_promotions: 'school_promotions'
 }
 
+// Keep stable snapshots independent of editors that mutate the working rows.
 const cache = new Map()
+const snapshotOf=map=>new Map(Array.from(map,([key,row])=>[key,JSON.stringify(row)]))
 const saveQueues = new Map()
 
 function docIdFor(key, record) {
@@ -40,31 +42,16 @@ function recordsForCloud(key, value) {
 
 export async function loadSchoolData() {
   const result = {}
-
-  for (const [key, collectionName] of Object.entries(COLLECTIONS)) {
-    const snapshot = await getDocs(collection(db, collectionName))
-    const current = new Map()
-    const records = snapshot.docs.map(item => {
-      const data = item.data()
-      current.set(item.id, data)
-      return data
-    })
-    cache.set(key, current)
-    result[key.replace('school_', '')] = records
-  }
-
-  const brandingSnapshot = await getDocs(collection(db, 'school_branding'))
-  const brandingCache = new Map()
-  brandingSnapshot.docs.forEach(item => brandingCache.set(item.id, item.data()))
-  cache.set('school_branding', brandingCache)
-  result.branding = brandingCache.get('current') || {}
-
-  const yearSnapshot = await getDocs(collection(db, 'school_academic_year'))
-  const yearCache = new Map()
-  yearSnapshot.docs.forEach(item => yearCache.set(item.id, item.data()))
-  cache.set('school_academic_year', yearCache)
-  result.academicYear = yearCache.get('current')?.value || ''
-
+  // Daily rolls come from the selected date listener. Full backups query Firestore independently.
+  const keys=[...Object.keys(COLLECTIONS).filter(k=>k!=='school_attendance'),'school_branding','school_academic_year']
+  const snapshots=await Promise.all(keys.map(key=>getDocs(collection(db,key))))
+  snapshots.forEach((snapshot,i)=>{
+    const key=keys[i], current=new Map(snapshot.docs.map(item=>[item.id,item.data()]))
+    cache.set(key,snapshotOf(current))
+    if(key==='school_branding')result.branding=current.get('current')||{}
+    else if(key==='school_academic_year')result.academicYear=current.get('current')?.value||''
+    else result[key.slice(7)]=Array.from(current.values())
+  })
   return result
 }
 
@@ -79,7 +66,7 @@ export function saveSchoolData(key, value) {
 
     for (const [id, record] of desired) {
       const old = known.get(id)
-      if (!old || JSON.stringify(old) !== JSON.stringify(record)) {
+      if (!old || old !== JSON.stringify(record)) {
         operations.push({ type: 'set', id, record })
       }
     }
@@ -99,7 +86,7 @@ export function saveSchoolData(key, value) {
       await batch.commit()
     }
 
-    cache.set(key, desired)
+    cache.set(key, snapshotOf(desired))
     return true
   })
 
@@ -124,6 +111,39 @@ export async function assignStudentCode(record, minimum = 0, existing = false) {
     tx.set(ref, result)
     return result
   })
-  cache.get('school_students')?.set(String(saved.id), saved)
+  cache.get('school_students')?.set(String(saved.id), JSON.stringify(saved))
   return saved
+}
+
+export async function freshAttendance(){
+  const rows = await getDocs(collection(db,'school_attendance'))
+  cache.set('school_attendance',new Map(rows.docs.map(d=>[d.id,JSON.stringify(d.data())])))
+  return rows.docs.map(d=>d.data())
+}
+
+// Pair every promotion decision with its student change in the same transaction.
+export async function saveDecisions(pairs,confirmed){
+  await Promise.all([...saveQueues.values()])
+  for(let start=0;start<pairs.length;start+=100){
+    const chunk=pairs.slice(start,start+100)
+    const saved=await runTransaction(db,async tx=>{
+      const refs=chunk.map(({entry})=>doc(db,'school_students',String(entry.studentId)))
+      const before=await Promise.all(refs.map(ref=>tx.get(ref)))
+      return chunk.map(({student,entry},i)=>{
+        const live=before[i].data()
+        if(!live||live.className!==entry.fromClass||live.promotionHistory?.some(p=>p.fromYear===entry.fromYear&&p.toYear===entry.toYear))
+          throw Error('Student class or promotion history changed. Reload and check the student record.')
+        const changes={status:student.status,academicYear:student.academicYear,promotionHistory:[...(live.promotionHistory||[]),entry]}
+        if(student.className!==entry.fromClass)Object.assign(changes,{className:student.className,section:student.section})
+        tx.update(refs[i],changes)
+        tx.set(doc(db,'school_promotions',entry.id),entry)
+        return {student:{...live,...changes},entry}
+      })
+    })
+    for(const {student,entry} of saved){
+      cache.get('school_students')?.set(String(student.id),JSON.stringify(student))
+      cache.get('school_promotions')?.set(entry.id,JSON.stringify(entry))
+    }
+    confirmed(saved)
+  }
 }

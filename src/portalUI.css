@@ -1,0 +1,134 @@
+@media screen{
+.kea{--ink:#142c50;--edge:#dbe3ed;--muted:#536377;color:#11223b;background:#f4f6fa;font:15px/1.5 system-ui,sans-serif}
+.kea button{cursor:pointer;font-family:inherit}
+.kea svg{flex:none}
+.kea :focus-visible{outline:3px solid #5994cc;outline-offset:2px}
+.kea .sidebar{width:232px;background:white;color:var(--ink);padding:18px 12px;position:sticky;top:0;height:100dvh;overflow:auto;border-right:1px solid var(--edge);z-index:50}
+.kea .sidebar nav{display:block}
+.brandV,.kea nav a,.kea #logoutButton,.topline,.topline button,.dashQuick,.dashQuick button,.kpis span,.reviewsBox button,.pager{display:flex;align-items:center;gap:11px}
+.brandV{padding:3px 5px 19px;margin-bottom:16px;border-bottom:1px solid var(--edge)}
+.brandV img{width:44px;height:44px;object-fit:contain}
+.kea .brandV h2{font-size:16px;line-height:1.28;overflow-wrap:anywhere;margin:0}
+.kea nav a,.kea #logoutButton{background:white;color:#29394f;border:none;padding:11px 10px;margin:2px 0;font-size:14px;font-weight:500;border-radius:7px}
+.kea nav a.active,.kea nav a:hover,.kea #logoutButton:hover{background:#e7eef9;color:#112f5e;font-weight:650}
+.kea #logoutButton{width:100%;margin-top:16px;border-top:1px solid var(--edge)}
+.kea .main{padding:0 clamp(18px,3vw,48px) 20px;max-width:100%}
+.topline{position:relative;background:white;min-height:69px;border-bottom:1px solid var(--edge);padding:10px clamp(18px,3vw,48px);margin:0 clamp(-48px,-3vw,-18px) 28px}
+.topline button,.accountBox,.pager button{background:white;border:0;border-radius:8px;font-size:14px;color:var(--ink);padding:9px}
+.topline .menuToggle{margin-right:auto}
+.topline .yearPick,.pager button,.accountBox{border:1px solid var(--edge)}
+.topline i{background:#e6edf6;border-radius:50%;width:34px;height:34px;display:grid;place-items:center;font-style:normal;font-weight:600}
+.topline .account{border-left:1px solid var(--edge);padding-block:3px}
+.accountBox{position:absolute;top:90%;right:18px;z-index:10;box-shadow:0 10px 30px #10274614}
+#pendingStaff{position:relative}
+#approvalNumber{position:absolute;top:-3px;right:-4px;color:white;background:var(--ink);border-radius:15px;min-width:19px;padding:2px;font-size:11px}
+.kea .main>header{gap:14px;margin-bottom:22px;flex-wrap:wrap}
+.kea .main>header h1{font-size:clamp(24px,2.3vw,34px);letter-spacing:-.04em;margin:0}
+.kea .main>header p,.kea small{color:var(--muted)}
+.dashQuick button,.kea .primary-btn{font-size:14px;font-weight:600;min-height:42px;border-radius:7px;padding:10px 15px;color:white;background:var(--ink);border:1px solid var(--ink)}
+.dashQuick button+button{color:var(--ink);background:white}
+.kea .panel,.kpis button,.overviewGrid section,.kea .card{border:1px solid var(--edge);box-shadow:0 2px 4px #10274603;background:white;border-radius:12px;padding:20px;min-width:0}
+.kea .panel{overflow-x:auto}
+.kpis,.overviewGrid{display:grid;gap:18px}
+.kpis{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px}
+.kpis button{text-align:left;color:var(--ink)}
+.kpis button:hover,.reviewsBox button:hover{background:#f8fbff;border-color:#9cb4d1}
+.kpis span{font-size:15px}
+.kpis strong,.kpis #dailyPercent{font-size:clamp(28px,3vw,42px);line-height:1.2;margin-top:10px;display:block;letter-spacing:-.045em}
+.overviewGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.overviewGrid h2{font-size:19px;margin:0 0 12px;letter-spacing:-.02em}
+.rollBody{display:flex;gap:20px;align-items:center;justify-content:space-around;flex-wrap:wrap;margin:25px 0}
+.ring{width:clamp(115px,12vw,175px);aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:#e7edf5}
+.ring b{width:77%;aspect-ratio:1;border-radius:50%;background:white;display:grid;place-items:center;font-size:25px}
+.key{min-width:120px}
+.key div{margin:10px 0;font-size:14px}
+.key b{float:right;margin-left:15px}
+.key div:before{content:'';display:inline-block;width:10px;height:10px;background:#159b88;border-radius:50%;margin-right:8px}
+.key div:nth-child(2):before{background:#df9a36}
+.key div:last-child:before{background:#ced7e3}
+#thisMonth{font-size:25px;overflow-wrap:anywhere}
+#feePlot{display:flex;align-items:end;gap:5px;overflow:auto;min-height:116px;margin:10px 0;background:repeating-linear-gradient(0deg,transparent 0 27px,#edf1f6 27px 28px)}
+#feePlot div{flex:1;text-align:center;font-size:11px;min-width:23px}
+#feePlot i{display:block;width:75%;max-width:50px;background:var(--ink);margin:0 auto 5px;border-radius:3px 3px 0 0}
+.reviewsBox{grid-column:1/-1}
+.reviewsBox button{background:white;text-align:left;font-size:15px;width:100%;color:var(--ink);padding:12px 0;border:0;border-top:1px solid var(--edge)}
+.reviewsBox small{display:block;margin-top:3px}
+.reviewsBox b{margin-left:auto;font-size:14px}
+.kea footer{margin-top:28px;padding:16px;border-top:1px solid var(--edge)}
+.kea .main :is(input,select,textarea){min-width:0;max-width:100%}
+.kea .table-heading{flex-wrap:wrap}
+.kea .modal-content{overscroll-behavior:contain}
+.kea .modal-content form>button[type=submit]{position:sticky;bottom:0}
+.pager{justify-content:center;margin:12px 0}
+.kea .dock,.kea .drawerClose,.kea .shade,.mobileName{display:none}
+.kea[data-view=bulk-marks] .table-scroll td:first-child{position:sticky;left:0;background:white}
+.kea[data-view=bulk-marks] .table-scroll th:first-child{position:sticky;left:0;background:#eef3f8}
+}
+@media screen and (min-width:961px){.kea.compact .sidebar{display:none}}
+@media screen and (max-width:960px){
+.kea .sidebar{display:none;position:fixed;inset:0 auto 0 0;width:min(300px,85vw)}
+.kea.openMenu .sidebar,.kea .drawerClose,.kea.openMenu .shade{display:block}
+.kea.openMenu .shade{position:fixed;inset:0;background:#10274666;border:none;z-index:49}
+.kea .drawerClose{float:right;border:0;background:white;padding:5px 10px;font-size:24px}
+.kea .dock{position:fixed;inset:auto 0 0 0;display:flex;background:white;border-top:1px solid var(--edge);padding:5px 3px max(5px,env(safe-area-inset-bottom));z-index:40}
+.dock button{flex:1;min-width:0;display:grid;place-items:center;gap:4px;border:0;background:white;color:var(--muted);font-size:12px;padding:7px 0}
+.dock .selected{font-weight:700;color:var(--ink);background:#edf3fc;border-radius:8px}
+.kea .main{width:100%;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.mobileName{display:block;flex:1;font-size:15px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.topline .account span{display:none}
+.topline .menuToggle{margin:0}
+}
+@media screen and (max-width:750px){
+.kea .main{padding-inline:14px}
+.topline{margin:0 -14px 16px;padding:9px 12px;gap:6px;min-height:58px}
+.topline .yearPick{display:none}
+.kea .main>header{display:block;margin-bottom:14px}
+.dashQuick{margin-top:14px;gap:7px}
+.dashQuick button{flex:1;justify-content:center;padding:10px 4px;font-size:13px;gap:4px}
+.kpis,.overviewGrid{gap:10px}
+.kpis{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
+.kpis span{font-size:14px;gap:6px}
+.overviewGrid{grid-template-columns:minmax(0,1fr)}
+.reviewsBox{grid-row:1}
+.kea .panel,.kpis button,.overviewGrid section,.kea .card{padding:14px}
+.kea .table-heading,.kea .student-summary{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.kea .table-heading>*{max-width:100%!important}
+.kea :is(input,select,textarea){font-size:16px}
+.kea .modal-content{padding:16px;max-height:88dvh}
+.kea .fee-v2-fields{grid-template-columns:minmax(0,1fr)}
+.kea :is(th,td){padding:10px 7px}
+.kea .tscroll,.kea .table-scroll{overflow:auto;max-width:100%}
+.kea #studentTable :is(table,tbody,tr,td),.kea #attendanceTable :is(table,tbody,tr,td){display:block;min-width:0;width:100%}
+.kea :is(#studentTable,#attendanceTable) thead{display:none}
+.kea :is(#studentTable,#attendanceTable) tbody tr{border-top:1px solid var(--edge);padding:10px 0;display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.kea :is(#studentTable,#attendanceTable) td{border:none;padding:4px;overflow-wrap:anywhere}
+.kea :is(#studentTable,#attendanceTable) td:before{content:attr(data-title);display:block;color:#62728a;font-size:12px}
+.kea #studentTable td:nth-child(3),.kea #attendanceTable td:nth-child(2){grid-row:1;grid-column:1/-1;font-size:17px;font-weight:600}
+.kea :is(#studentTable,#attendanceTable) td:last-child{grid-column:1/-1}
+.kea .actions button{min-height:40px}
+#staff:not(.portal){padding:0}
+#staff:not(.portal) nav{display:flex;flex-wrap:nowrap;overflow:auto}
+#staff:not(.portal) nav button{white-space:nowrap}
+#staff:not(.portal) section{padding:10px}
+}
+@media print{.kea :is(.sidebar,.dock,.shade,.topline,.dashQuick){display:none!important}.kea .main{padding:0}}
+
+
+@media screen{
+.dashQuick{flex-wrap:wrap}
+.dashQuick button{white-space:nowrap}
+.kea .main #attendanceTable[inert]{opacity:.55}
+.kea #loginMode{display:block;width:100%;margin:6px 0}
+.kea #loginHint{font-size:14px;color:var(--muted)}
+.kea .pager{justify-content:center;flex-wrap:wrap;margin-top:14px}
+.kea .sidebar nav a{text-decoration:none}
+}
+@media screen and (max-width:440px){
+.dashQuick button:last-child{flex-basis:100%}
+.dock button{font-size:11px}
+}
+.kea .calNotice,#staff.portal .calNotice{display:block;width:100%;text-align:left;color:#173454;line-height:1.6;background:white;border:1px solid #dbe3ed;border-left:4px solid #235891;border-radius:10px;padding:15px 18px;margin:0 0 16px;overflow-wrap:anywhere}
+.calNotice small,.calNotice strong{display:block}
+.calNotice strong:after{content:'  ›'}
+.calNotice div{font-size:14px;font-weight:400}
+.calWarn:not(:empty){background:#fff3da;color:#7c4406!important;padding:12px;border-radius:6px;margin:10px 0}

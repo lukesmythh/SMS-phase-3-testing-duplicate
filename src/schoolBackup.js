@@ -1,7 +1,10 @@
 import { collection, doc, getDocsFromServer, Timestamp, writeBatch } from 'firebase/firestore'
+import {validate as validateEvent} from './calendarDays.js'
 import { db } from './firebase.js'
 
+const extra = ['school_teachers','staff_entries']
 const collections = [
+  ...extra,'school_calendar',
   'school_students', 'school_classes', 'school_attendance', 'school_fees',
   'school_reports', 'school_promotions', 'school_branding', 'school_academic_year',
   'school_exam_results', 'school_exam_attendance', 'school_exam_report_notes',
@@ -40,8 +43,11 @@ function isRecord(value) {
 
 export function validateCloudBackup(backup) {
   const invalid = () => new Error('The full backup is missing collections or contains invalid records.')
-  if (!isRecord(backup) || Object.keys(backup).length !== collections.length) throw invalid()
+  if (!isRecord(backup) || Object.keys(backup).some(k=>!collections.includes(k))) throw invalid()
+  const legacy=extra.every(k=>!Object.hasOwn(backup,k))
   return new Map(collections.map(name => {
+    if(name==='school_calendar'&&!Object.hasOwn(backup,name))return [name,null]
+    if(legacy && extra.includes(name)) return [name,null]
     if (!Object.hasOwn(backup, name) || !Array.isArray(backup[name])) throw invalid()
     const documents = new Map()
     for (const row of backup[name]) {
@@ -50,6 +56,7 @@ export function validateCloudBackup(backup) {
           new TextEncoder().encode(row.id).length > 1500 ||
           documents.has(row.id) || !isRecord(row.data)) throw invalid()
       const data = { ...row.data }
+      if(name==='school_calendar')validateEvent(data)
       const field = timestampFields[name]
       if (field && data[field] != null) {
         const { seconds, nanoseconds } = data[field]
@@ -68,6 +75,7 @@ export async function restoreCloudBackup(backup) {
   const deletions = []
   collections.forEach((name, index) => {
     const records = backup.get(name)
+    if(records===null) return
     for (const [id, data] of records) {
       writes.push({ ref: doc(db, name, id), data })
     }

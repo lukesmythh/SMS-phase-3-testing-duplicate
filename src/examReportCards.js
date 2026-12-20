@@ -1,3 +1,5 @@
+import {previewReport} from './reportPrint.js'
+import printStyles from './examReportCards.css?inline'
 import { collection, doc, getDocsFromServer, getDocFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
 import { db } from './firebase.js'
 import { examinations, examResultRef, formatAcademicYear, normalizeAcademicYear } from './examinations.js'
@@ -594,7 +596,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         </div>
         ${personalityEditor}
         <button type="submit" class="primary-btn">Save report details</button>
-        <button type="button" class="primary-btn" id="printExamReport">Print / Save as PDF</button>
+        <button type="button" class="primary-btn" id="printExamReport">Print / Save as PDF</button><p id="printHelp" role="status"></p>
       </form>
       <article id="examReportSheet" aria-label="Report card preview"></article>`
     output.querySelector('#backToSavedExamReports').addEventListener('click', openSavedList)
@@ -611,10 +613,18 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
       }
     }
     sheet.innerHTML = renderExamReportCard({ ...report, notes })
-    print.addEventListener('click', () => window.print())
+    const help=output.querySelector('#printHelp')
+    print.addEventListener('click', () => {
+      if(dirty){
+        help.textContent='Save report details first so the PDF includes your changes.'
+        form.querySelector('[type=submit]').focus()
+        return
+      }
+      previewReport(sheet,sheet.outerHTML,printStyles)
+    })
     form.addEventListener('input', () => {
       dirty = true
-      print.disabled = true
+      help.textContent='Save report details before printing your changes.'
       message('Save the report details to update the preview and enable printing.')
     })
 
@@ -676,7 +686,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
           : 'Could not save the report details. Check your connection and try again.')
       } finally {
         for (const control of form.elements) control.disabled = false
-        print.disabled = dirty
+        if(!dirty)help.textContent=''
         setBusy(false)
       }
     })

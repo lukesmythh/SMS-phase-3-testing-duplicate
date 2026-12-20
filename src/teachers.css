@@ -1,0 +1,18 @@
+#staff{max-width:1150px;margin:auto;padding:clamp(10px,3vw,32px);color:#172b49;font:15px/1.5 system-ui;min-width:0}
+#staff .tbar,#staff nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+#staff .tbar{justify-content:space-between;background:#142d53;padding:16px 22px;color:white;border-radius:14px;font-size:18px}
+#staff section{background:white;padding:clamp(12px,3vw,28px);border-radius:15px;box-shadow:0 5px 24px #1530560c}
+#staff button,#staff input,#staff select,#staff textarea{font:inherit;border:1px solid #d0dcea;border-radius:8px;padding:9px 13px;max-width:100%;background:white;color:#183962;margin:3px}
+#staff button{cursor:pointer;font-weight:600}
+#staff button:hover,#staff .go{background:#205ccc;color:white}
+#staff label{display:block;margin:12px 0}
+#staff label input,#staff textarea{display:block;width:min(100%,540px)}
+#staff textarea{min-height:140px}
+#staff .tscroll{overflow:auto;margin:16px 0}
+#staff table{width:100%;border-collapse:collapse}
+#staff th,#staff td{text-align:left;padding:12px;border-bottom:1px solid #e5ebf4;white-space:normal;overflow-wrap:anywhere}
+#staff th{background:#eff5fb}
+#staff td input{width:120px}
+#staff output{display:block;color:#087656}
+#staff pre{white-space:pre-wrap;font:inherit;background:#eef5fc;padding:16px}
+@media print{#staff nav,#staff button{display:none}#staff .tscroll{overflow:visible}}

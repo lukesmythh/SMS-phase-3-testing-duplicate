@@ -1,17 +1,72 @@
+import {resetCalendar,reminders,attendanceNote,caution,openCalendar} from './calendarFeed.js'
+import {previewReport} from './reportPrint.js'
+import { onSnapshot, collection, query, where, runTransaction, doc } from 'firebase/firestore'
+import { db as syncDB } from './firebase.js'
+let stopInbox,stopRoll,livePending=[],rollDirty=false
+function bindInbox(){
+ stopInbox?.()
+ stopInbox=onSnapshot(query(collection(syncDB,'staff_entries'),where('state','==','Pending')),snap=>{
+  reviewItems=snap.docs.map(d=>d.data())
+  livePending=snap.docs.map(d=>d.id).sort()
+  paintInbox()
+ },err=>{console.error(err);livePending=null;reviewItems=null;paintInbox()})
+}
+function paintInbox(){
+ showPending(reviewItems)
+ const root=document.querySelector('#staff')
+ const tab=root?.querySelector('nav [data-task="Reviews"]')
+ if(!tab||!livePending)return
+ tab.textContent='Reviews ('+livePending.length+')'
+ if(tab.classList.contains('go')&&root.dataset.pending!==livePending.join(',')){
+   if(root.inert)setTimeout(paintInbox,350)
+   else root.reloadReviews?.()
+ }
+}
+function watchRoll(){
+ stopRoll?.()
+ const table=document.querySelector('#attendanceTable'), save=document.querySelector('#saveAttendanceBtn')
+ if(table&&save){table.inert=true;save.disabled=true}
+ const date=document.querySelector('#attendanceDate')?.value||today()
+ stopRoll=onSnapshot(query(collection(syncDB,'school_attendance'),where('date','==',date)),snap=>{
+  if(!['dashboard','attendance'].includes(currentPage))return
+  if(table&&save){table.inert=false;save.disabled=false}
+  attendance=snap.docs.map(d=>d.data())
+  if(currentPage==='dashboard'){
+   rollStats(snap.docs.map(d=>d.data()))
+  }else if(!rollDirty)renderAttendanceTable()
+  else document.querySelector('#rollNotice').textContent='Records changed. Unsaved choices are preserved. Refresh to see the latest.'
+ },err=>{console.error(err);const n=document.querySelector('#rollNotice')||document.querySelector('#dailyCount');if(n)n.textContent='Attendance sync failed. Reload to retry.'})
+}
+import { teacherPortal, adminUser, staffList } from './teachers.js'
+let teacherCount = 0
 import { downloadCloudBackup, validateCloudBackup, restoreCloudBackup } from './schoolBackup.js'
 import { validateFeeBackup, restoreFeeBackup } from './feeBackup.js'
-import { mountFeesV2 } from './feesV2.js'
+function mountFeesV2(root,settings){
+ root.textContent='Loading…'
+ import('./feesV2.js').then(mod=>{if(root.isConnected)return mod.mountFeesV2(root,settings)}).catch(e=>{console.error(e);root.textContent='Unable to load this module. Please reopen it.'})
+}
 import { feeDate, inr, loadFeeRecords, months, monthlyTotals } from './feeLedger.js'
 import { getAuth } from 'firebase/auth'
 import {readStudents, validateStudents, downloadTemplate} from './studentImport.js'
 
 import './style.css'
-import { mountBulkMarks } from './bulkMarks.js'
-import { mountExamReportCards } from './examReportCards.js'
-import { mountExamAttendance } from './examAttendance.js'
+import { icon, chrome, overview, showPending, rollStats, feeChart } from './portalUI.js'
+let reviewItems=null
+function mountBulkMarks(root,settings){
+ root.textContent='Loading…'
+ import('./bulkMarks.js').then(mod=>{if(root.isConnected)return mod.mountBulkMarks(root,settings)}).catch(e=>{console.error(e);root.textContent='Unable to load this module. Please reopen it.'})
+}
+function mountExamReportCards(root,settings){
+ root.textContent='Loading…'
+ import('./examReportCards.js').then(mod=>{if(root.isConnected)return mod.mountExamReportCards(root,settings)}).catch(e=>{console.error(e);root.textContent='Unable to load this module. Please reopen it.'})
+}
+function mountExamAttendance(root,settings){
+ root.textContent='Loading…'
+ import('./examAttendance.js').then(mod=>{if(root.isConnected)return mod.mountExamAttendance(root,settings)}).catch(e=>{console.error(e);root.textContent='Unable to load this module. Please reopen it.'})
+}
 import { currentAcademicYear, formatAcademicYear, mountExaminations, normalizeAcademicYear } from './examinations.js'
 import { loginUser, watchLogin, logoutUser } from './auth.js'
-import { loadSchoolData, saveSchoolData, assignStudentCode } from './cloudStore.js'
+import { loadSchoolData, saveSchoolData, assignStudentCode, saveDecisions } from './cloudStore.js'
 
 // ==========================================
 // 1. DATA STORAGE
@@ -38,7 +93,7 @@ function readData(key) {
 
 let students = readData(STORAGE.students)
 let classes = readData(STORAGE.classes)
-let attendance = readData(STORAGE.attendance)
+let attendance = []
 let fees = readData(STORAGE.fees)
 let reports = readData(STORAGE.reports)
 let branding = (() => { try { return JSON.parse(localStorage.getItem(STORAGE.branding) || '{}') } catch { return {} } })()
@@ -48,9 +103,19 @@ let activeAcademicYear = normalizeAcademicYear(localStorage.getItem(STORAGE.acad
 let cloudReady = false
 let cloudErrorShown = false
 
+function cacheRecord(key,value){
+  try{localStorage.setItem(key,value)}
+  catch(error){
+    console.warn('Could not update the device copy of '+key,error)
+    try{localStorage.removeItem(key)}catch{}
+  }
+}
+
 function saveData(key, data) {
   // Keep a local copy for the existing backup feature and offline convenience.
-  localStorage.setItem(key, key === STORAGE.academicYear ? String(data) : JSON.stringify(data))
+  const cached=key===STORAGE.academicYear?String(data):JSON.stringify(data)
+  if(key===STORAGE.branding)localStorage.setItem(key,cached)
+  else cacheRecord(key,cached)
 
   if (!cloudReady) return Promise.resolve(true)
 
@@ -168,13 +233,9 @@ if (!app) {
 }
 
 function today() {
-  const d = new Date()
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0')
-  ].join('-')
+  return new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"})
 }
+
 
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -221,7 +282,9 @@ function navigation(active) {
     ['dashboard', '▦ Dashboard'],
     ['students', '👨‍🎓 Students'],
     ['classes', '🏫 Classes'],
+    ['teachers', 'Teachers'],
     ['attendance', '📅 Attendance'],
+    ['calendar','Calendar'],
     ['exam-attendance', '📅 Exam Attendance'],
     ['fees', '💰 Fees'],
     ['examinations', '📝 Examinations'],
@@ -235,22 +298,23 @@ function navigation(active) {
 
   return `
     <aside class="sidebar">
-      <h2 class="sidebar-school-name">🏫 ${escapeHTML(branding.schoolName || 'My School')}</h2>
-      <p class="school-label">MANAGEMENT SYSTEM</p>
+      <div class="brandV"><img alt=""><h2>${escapeHTML(branding.schoolName || 'Kids Enlighten Academy')}</h2></div>
       <nav>
         ${links.map(([page, label]) => `
           <a href="#" data-page="${page}"
             class="${active === page ? 'active' : ''}">
-            ${label}
+            ${icon(page)}${escapeHTML(label.replace(/^[^a-zA-Z]+/,''))}
           </a>
         `).join('')}
-        <a href="#" data-page="teachers">👩‍🏫 Teachers</a>
-      </nav>
+        
+      </nav><button type="button" id="logoutButton">${icon("exit")} Sign out</button>
     </aside>
   `
 }
 
 function layout(page, title, subtitle, content) {
+  queueMicrotask(()=>{paintInbox();if(['dashboard','attendance'].includes(currentPage))watchRoll()})
+  stopRoll?.();rollDirty=false
   currentPage = page
   app.innerHTML = `
     <div class="layout">
@@ -261,16 +325,14 @@ function layout(page, title, subtitle, content) {
             <h1>${title}</h1>
             <p>${subtitle}</p>
           </div>
-          <button class="logout-btn" id="logoutButton">
-  👤 Administrator | Logout
-</button>
         </header>
         ${content}
-        <footer>© ${feeDate().slice(0, 4)} Kids Enlighten Academy<br>Made with ❤️ by <strong><a href="https://smythworld.netlify.app/" target="_blank" rel="noopener noreferrer">SmythWorld IT Solutions</a></strong></footer>
+        <footer>© ${feeDate().slice(0, 4)} ${escapeHTML(branding.schoolName||"Kids Enlighten Academy")}<br>Made with ❤️ by <strong><a href="https://smythworld.netlify.app/" target="_blank" rel="noopener noreferrer">SmythWorld IT Solutions</a></strong></footer>
       </main>
       </div>
       `
     
+      chrome(page,formatAcademicYear(activeAcademicYear),branding.logo)
       document.querySelector('#logoutButton').addEventListener('click', async () => {
         try {
           await logoutUser()
@@ -287,66 +349,17 @@ function layout(page, title, subtitle, content) {
 
 function showDashboard() {
   const feeSession = feeDate().slice(0, 4)
-  const todayRecords = attendance.filter(a => a.date === today())
-  const present = todayRecords.filter(a => a.status === 'Present' || a.status === 'Late').length
-  const attendancePercent = todayRecords.length
-    ? Math.round(present / todayRecords.length * 100)
-    : 0
-
-  layout('dashboard', 'Dashboard',
-    'Welcome to your School Management System', `
-      <section class="cards">
-        <div class="card">
-          <span>Total Students</span>
-          <h2>${students.length}</h2>
-          <small>Registered students</small>
-        </div>
-        <div class="card">
-          <span>Total Teachers</span>
-          <h2>0</h2>
-          <small>Teacher module not added</small>
-        </div>
-        <div class="card">
-          <span>Total Classes</span>
-          <h2>${classes.length}</h2>
-          <small>Class and section records</small>
-        </div>
-        <div class="card">
-          <span>Today's Attendance</span>
-          <h2>${attendancePercent}%</h2>
-          <small>${todayRecords.length} records today</small>
-        </div>
-      </section>
-
-      <section class="bottom">
-        <div class="panel">
-          <h3>Fee Collection</h3>
-          <h2 id="dashboardFeeReceived">—</h2>
-          <p>Fees received · ${feeSession}</p>
-        </div>
-        <div class="panel">
-          <h3>Pending Fees</h3>
-          <h2 id="dashboardFeePending">—</h2>
-          <p>Outstanding fee card balance · ${feeSession}</p>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h3>Quick Actions</h3>
-        <button class="primary-btn" data-page="students">Manage Students</button>
-        <button class="primary-btn" data-page="attendance">Take Attendance</button>
-        <button class="primary-btn" data-page="fees">Manage Fees</button>
-        <button class="primary-btn" data-page="exam-report-cards">Report Cards</button>
-      </section>
-    `
-  )
-
+  layout('dashboard','Dashboard',new Date(today()+'T12:00:00').toLocaleDateString('en-IN',{dateStyle:'full'}),overview(students.length,teacherCount,classes.length))
+  document.querySelector('.kpis').insertAdjacentHTML('afterend','<button type="button" class="calNotice" data-page="calendar"></button>')
+  reminders(document.querySelector('.calNotice'))
+  const plot=document.querySelector('#feePlot')
   const collected = document.querySelector('#dashboardFeeReceived')
   const pending = document.querySelector('#dashboardFeePending')
   Promise.all([
     loadFeeRecords('school_fee_receipts', 'session', feeSession),
     loadFeeRecords('school_fee_ledgers', 'session', feeSession)
   ]).then(([receipts, ledgers]) => {
+    feeChart(plot,receipts,feeDate(),inr)
     collected.textContent = inr(receipts.reduce((sum, receipt) => sum + (receipt.useCredit ? 0 : receipt.amount), 0))
     pending.textContent = inr(ledgers.reduce((sum, ledger) =>
       sum + months.reduce((balance, month) => balance + monthlyTotals(ledger, month).balance, 0), 0))
@@ -451,13 +464,13 @@ function showStudents() {
   const reset=()=>{preview=[];output.innerHTML='';commit.disabled=true;status.textContent=''}
   file.onchange=reset
   document.querySelector('#studentTemplate').onclick=()=>downloadTemplate().catch(e=>alert(e.message))
-  previewButton.onclick=async()=>{reset();if(!file.files[0])return alert('Choose a file first.');file.disabled=true;previewButton.disabled=true;try{preview=validateStudents(await readStudents(file.files[0]),students,classes);output.innerHTML='<div class="table-scroll"><table><thead><tr><th>Row</th><th>Name</th><th>Roll</th><th>Class</th><th>Mother&#39;s Name</th><th>Status</th></tr></thead><tbody>'+preview.map(x=>`<tr><td>${x.row}</td><td>${escapeHTML(x.record.name)}</td><td>${escapeHTML(x.record.roll)}</td><td>${escapeHTML(x.record.className)}</td><td>${escapeHTML(x.record.motherName || "—")}</td><td>${escapeHTML(x.errors.join('; ')||'Ready')}</td></tr>`).join('')+'</tbody></table></div>';const count=preview.filter(x=>!x.errors.length).length;status.textContent=`${count} valid, ${preview.length-count} invalid`;commit.disabled=!count}catch(e){status.textContent=e.message}finally{file.disabled=false;previewButton.disabled=false}}
-  commit.onclick=async()=>{if(busy||!cloudReady)return;const valid=validateStudents(preview.filter(x=>!x.errors.length),students,classes).filter(x=>!x.errors.length);if(!valid.length||!confirm(`Import ${valid.length} valid students? Invalid rows will be skipped.`))return;busy=true;commit.disabled=true;file.disabled=true;previewButton.disabled=true;let done=0;try{for(const x of valid){const saved=await assignStudentCode({id:crypto.randomUUID(),...x.record},maxStudentCode());students.push(saved);localStorage.setItem(STORAGE.students,JSON.stringify(students));done++;status.textContent=`Saved ${done} of ${valid.length}`;}status.textContent=`Imported ${done} students. ${preview.length-done} rows skipped.`}catch(e){status.textContent=`Saved ${done} confirmed records before an error: ${e.message}. Reload and preview again before retrying.`}finally{busy=false;file.disabled=false;previewButton.disabled=false;preview=[];renderStudentTable()}}
+  previewButton.onclick=async()=>{reset();if(!file.files[0])return alert('Choose a file first.');file.disabled=true;previewButton.disabled=true;try{preview=validateStudents(await readStudents(file.files[0]),students,classes);output.innerHTML='<div class="table-scroll"><table><thead><tr><th>Row</th><th>Name</th><th>Roll</th><th>Class</th><th>Section</th><th>Mother&#39;s Name</th><th>Status</th></tr></thead><tbody>'+preview.map(x=>`<tr><td>${x.row}</td><td>${escapeHTML(x.record.name)}</td><td>${escapeHTML(x.record.roll)}</td><td>${escapeHTML(x.record.className)}</td><td>${escapeHTML(x.record.section||'Unassigned')}</td><td>${escapeHTML(x.record.motherName || "—")}</td><td>${escapeHTML(x.errors.join('; ')||'Ready')}</td></tr>`).join('')+'</tbody></table></div>';const count=preview.filter(x=>!x.errors.length).length;status.textContent=`${count} valid, ${preview.length-count} invalid`;commit.disabled=!count}catch(e){status.textContent=e.message}finally{file.disabled=false;previewButton.disabled=false}}
+  commit.onclick=async()=>{if(busy||!cloudReady)return;const valid=validateStudents(preview.filter(x=>!x.errors.length),students,classes).filter(x=>!x.errors.length);if(!valid.length||!confirm(`Import ${valid.length} valid students? Invalid rows will be skipped.`))return;busy=true;commit.disabled=true;file.disabled=true;previewButton.disabled=true;let done=0;try{for(const x of valid){const saved=await assignStudentCode({id:crypto.randomUUID(),...x.record},maxStudentCode());students.push(saved);cacheRecord(STORAGE.students,JSON.stringify(students));done++;status.textContent=`Saved ${done} of ${valid.length}`;}status.textContent=`Imported ${done} students. ${preview.length-done} rows skipped.`}catch(e){status.textContent=`Saved ${done} confirmed records before an error: ${e.message}. Reload and preview again before retrying.`}finally{busy=false;file.disabled=false;previewButton.disabled=false;preview=[];renderStudentTable()}}
 }
 
 function maxStudentCode(){return students.reduce((max,s)=>Math.max(max,Number(/^KEA-(\d+)$/.exec(s.studentCode||'')?.[1]||0)),0)}
 
-function renderStudentTable(search = '') {
+function renderStudentTable(search = '',pageNo=0) {
   const container = document.querySelector('#studentTable')
   if (!container) return
 
@@ -466,6 +479,8 @@ function renderStudentTable(search = '') {
     `${s.studentCode || ''} ${s.name} ${s.roll} ${s.className} ${s.phone || ''}`.toLowerCase().includes(q)
   )
 
+  const start=pageNo*40
+  const visible=filtered.slice(start,start+40)
   container.innerHTML = `
     <table>
       <thead>
@@ -475,12 +490,12 @@ function renderStudentTable(search = '') {
         </tr>
       </thead>
       <tbody>
-        ${filtered.length ? filtered.map(s => `
+        ${filtered.length ? visible.map(s => `
           <tr>
             <td>${escapeHTML(s.studentCode || 'Pending')}</td>
             <td>${escapeHTML(s.roll)}</td>
             <td>${escapeHTML(s.name)}</td>
-            <td>${escapeHTML(s.className)}</td>
+            <td>${escapeHTML(s.className)} · ${escapeHTML(s.section||'Unassigned')}</td>
             <td>${escapeHTML(s.gender)}</td>
             <td>${escapeHTML(s.phone || '-')}</td>
             <td class="actions">
@@ -491,7 +506,11 @@ function renderStudentTable(search = '') {
         `).join('') : '<tr><td colspan="7">No student records found.</td></tr>'}
       </tbody>
     </table>
+    ${filtered.length>40?`<div class="pager"><button type="button" id="backPage" ${start?'':'disabled'}>Previous</button> ${start+1}–${start+visible.length} of ${filtered.length} <button type="button" id="nextPage" ${start+40>=filtered.length?'disabled':''}>Next</button></div>`:''}
   `
+  labelCells(container)
+  container.querySelector('#backPage')?.addEventListener('click',()=>renderStudentTable(search,pageNo-1))
+  container.querySelector('#nextPage')?.addEventListener('click',()=>renderStudentTable(search,pageNo+1))
 }
 
 function openStudentModal(student = null) {
@@ -634,11 +653,12 @@ function showAttendance() {
             </select>
           </label>
         </div>
-        <div id="attendanceTable" class="table-scroll"></div>
+        <p class="calWarn"></p><p id="rollNotice" role="status"></p><div id="attendanceTable" class="table-scroll"></div>
         <button class="primary-btn" id="saveAttendanceBtn">Save Attendance</button>
       </section>
     `
   )
+  attendanceNote(document.querySelector('.calWarn'),()=>document.querySelector('#attendanceDate').value)
   renderAttendanceTable()
 }
 
@@ -659,56 +679,65 @@ function renderAttendanceTable() {
     !selectedClass || s.className === selectedClass
   )
 
+  const savedById=new Map(attendance.filter(a=>a.date===date).map(a=>[String(a.studentId),a]))
   container.innerHTML = `
     <table>
       <thead>
-        <tr><th>Roll No.</th><th>Student Name</th><th>Class</th><th>Status</th></tr>
+        <tr><th>Roll No.</th><th>Student Name</th><th>Section</th><th>Saved</th><th>Status</th></tr>
       </thead>
       <tbody>
         ${list.length ? list.map(s => {
-          const saved = attendance.find(a => a.studentId === s.id && a.date === date)
-          const status = saved?.status || 'Present'
+          const saved = savedById.get(String(s.id))
+          const status = saved?.status || ''
           return `
             <tr>
               <td>${escapeHTML(s.roll)}</td>
               <td>${escapeHTML(s.name)}</td>
-              <td>${escapeHTML(s.className)}</td>
+              <td>${escapeHTML(s.className)} · ${escapeHTML(s.section||'')}</td><td>${escapeHTML(status||'Not marked')}</td>
               <td>
-                <select class="attendance-status" data-student-id="${escapeHTML(s.id)}">
-                  ${['Present','Absent','Late'].map(v =>
+                <select class="attendance-status" data-old="${escapeHTML(status)}" data-student-id="${escapeHTML(s.id)}">
+                  <option value="">Select status</option>${['Present','Absent','Late'].map(v =>
                     `<option ${v === status ? 'selected' : ''}>${v}</option>`
                   ).join('')}
                 </select>
               </td>
             </tr>
           `
-        }).join('') : '<tr><td colspan="4">No students found. Add students first.</td></tr>'}
+        }).join('') : '<tr><td colspan="5">No students found. Add students first.</td></tr>'}
       </tbody>
     </table>
   `
+  labelCells(container)
 }
 
-function saveAttendanceForDate() {
-  const date = document.querySelector('#attendanceDate').value
-  if (!date) return alert('Please select a date.')
+function labelCells(container){
+ const headers=Array.from(container.querySelectorAll('th'),h=>h.textContent)
+ container.querySelectorAll('tbody td:not([colspan])').forEach(td=>td.dataset.title=headers[td.cellIndex]||'')
+}
 
-  document.querySelectorAll('.attendance-status').forEach(input => {
-    const record = {
-      studentId: input.dataset.studentId,
-      date,
-      status: input.value
-    }
-
-    const index = attendance.findIndex(a =>
-      a.studentId === record.studentId && a.date === date
-    )
-
-    if (index >= 0) attendance[index] = record
-    else attendance.push(record)
-  })
-
-  saveData(STORAGE.attendance, attendance)
-  alert('Attendance saved successfully!')
+async function saveAttendanceForDate(){
+ const date=document.querySelector('#attendanceDate').value
+ const changes=[...document.querySelectorAll('.attendance-status')].filter(x=>x.value&&x.value!==x.dataset.old).map(x=>({studentId:x.dataset.studentId,date,status:x.value,old:x.dataset.old}))
+ if(!date||!changes.length)return alert('Choose a date and mark at least one changed status.')
+ const warning=caution(date)
+ if(warning&&!confirm(date+' · '+warning+' Save attendance anyway?'))return
+ const panel=document.querySelector('#attendanceTable').closest('section')
+ panel.inert=true
+ try{
+  for(let start=0;start<changes.length;start+=200){
+   await runTransaction(syncDB,async tx=>{
+    const part=changes.slice(start,start+200)
+    const refs=part.map(x=>doc(syncDB,'school_attendance',x.studentId+'_'+date))
+    const before=await Promise.all(refs.map(r=>tx.get(r)))
+    part.forEach(({old,...record},i)=>{
+     if((before[i].data()?.status||'')!==old)throw Error('Attendance changed since opening this page. Reopen Attendance and check the saved values.')
+     tx.set(refs[i],record,{merge:true})
+    })
+   })
+  }
+  if(panel.isConnected){rollDirty=false;document.querySelector('#rollNotice').textContent='Attendance saved.';watchRoll()}
+ }catch(e){alert(e.message+' Reopen Attendance to check which rows saved.')}
+ finally{panel.inert=false}
 }
 
 // ==========================================
@@ -822,7 +851,7 @@ function openFeeModal(record = null) {
   document.querySelector('#feeModal').classList.add('show')
 }
 
-function addFeePayment(id) {
+async function addFeePayment(id) {
   const record = fees.find(f => f.id === id)
   if (!record) return
 
@@ -836,13 +865,22 @@ function addFeePayment(id) {
     if (!confirm('This payment is more than the remaining balance. Continue?')) return
   }
 
+  const old=structuredClone(record)
   record.amountPaid = Number(record.amountPaid || 0) + amount
   record.payments = record.payments || []
   record.payments.push({ amount, date: today() })
 
-  saveData(STORAGE.fees, fees)
-  renderFeeTable(document.querySelector('#feeSearch')?.value || '')
-  alert('Payment recorded successfully.')
+  const panel=document.querySelector('.layout')
+  panel.inert=true
+  try{
+    if(!await saveData(STORAGE.fees, fees)){
+      fees=fees.map(f=>f===record?old:f)
+      cacheRecord(STORAGE.fees,JSON.stringify(fees))
+      return
+    }
+    if(panel.isConnected)renderFeeTable(document.querySelector('#feeSearch')?.value || '')
+    alert('Payment recorded successfully.')
+  }finally{panel.inert=false}
 }
 
 // ==========================================
@@ -855,7 +893,7 @@ function showBackup() {
   layout('backup', 'Backup & Restore', 'Protect your school records with a downloadable backup.', `
     <section class="panel backup-panel">
       <h2>Download a backup</h2>
-      <p>Download one JSON with school records, daily and exam attendance, exam marks, saved reports, old and new fees, receipts, and branding.</p>
+      <p>Download one JSON with school records, daily and exam attendance, exam marks, saved reports, old and new fees, receipts, calendar events and branding.</p>
       <p><b>Data items found:</b> ${keys.length} &nbsp; <b>Last backup:</b> ${lastBackup ? escapeHTML(new Date(lastBackup).toLocaleString()) : 'Not recorded yet'}</p>
       <button type="button" class="primary-btn" id="downloadBackupBtn">Download Backup Now</button>
     </section>
@@ -987,16 +1025,17 @@ function openReportModal(record=null) {
 }
 function parseGradeLines(value){return value.split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{const a=line.split(',').map(x=>x.trim());return {subject:a[0],half:a[1]||'',annual:a[2]||''}})}
 function printReport(id) {
- const r=reports.find(x=>x.id===id);if(!r)return;const s=r.studentSnapshot || students.find(x=>x.id===r.studentId)||{};const b=branding
+ const r=reports.find(x=>String(x.id)===String(id));if(!r)return alert('Report unavailable. Reopen the report list.');const s=r.studentSnapshot || students.find(x=>x.id===r.studentId)||{};const b=branding
  const esc=escapeHTML, m=r.marks||[], total=(r.calculation||{}).total||0, max=(r.calculation||{}).maximum||m.length*300, pct=Number(r.calculation?.percentage||0)
  const colTotals=['unit1','halfYearly','unit2','annual'].map(k=>m.reduce((a,x)=>a+Number(x[k]||0),0))
  const grade=p=>p>=90?'A+':p>=80?'A':p>=70?'B+':p>=60?'B':p>=50?'C':p>=40?'D':p>=Number(r.passMark||33)?'E':'F'
- const markRows=m.map(x=>`<tr><td>${esc(x.subject)}</td><td>${x.unit1??0}</td><td>${x.halfYearly??0}</td><td>${x.unit2??0}</td><td>${x.annual??x.obtained??0}</td><td>300</td><td>${x.obtained??0}</td><td>${(Number(x.obtained||0)/300*100).toFixed(1)}%</td><td>${grade(Number(x.obtained||0)/300*100)}</td></tr>`).join('')
- const printWindow=window.open('','_blank');if(!printWindow){alert('Please allow pop-ups to print report cards.');return}
- printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Report Card - ${esc(s.name||'Student')}</title><style>
+ const markRows=m.map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.unit1??0)}</td><td>${esc(x.halfYearly??0)}</td><td>${esc(x.unit2??0)}</td><td>${esc(x.annual??x.obtained??0)}</td><td>300</td><td>${esc(x.obtained??0)}</td><td>${(Number(x.obtained||0)/300*100).toFixed(1)}%</td><td>${grade(Number(x.obtained||0)/300*100)}</td></tr>`).join('')
+ const css=`
  @page{size:A4 portrait;margin:8mm}*{box-sizing:border-box}body{font:10px Arial,sans-serif;color:#202938;margin:0}.sheet{border:1.5px solid #243b60;padding:5px;min-height:278mm}.logo{max-width:135px;max-height:100px;object-fit:contain;display:block;margin:0 auto 4px}.school{text-align:center;color:#345b87;font-size:30px;font-weight:bold;margin:3px 0}.center{text-align:center;margin:3px 0}.title{background:#dce6fa;border-top:1px solid #8798b2;border-bottom:1px solid #8798b2;text-align:center;font-size:15px;font-weight:bold;padding:6px;margin:12px 0 7px}.student{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;margin:8px 0 10px}.student div{border-bottom:1px solid #aaa;padding:4px 2px}.student b{display:inline-block;min-width:110px}.marks,.mini{width:100%;border-collapse:collapse;margin:5px 0 12px}.marks th,.marks td,.mini th,.mini td{border:1px solid #6c7788;padding:4px 3px;text-align:center}.marks th{background:#3e628d;color:white}.marks td:first-child,.marks th:first-child{text-align:left}.marks .summary td{background:#dce6fa;font-weight:bold}.lower{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:8px}.mini th{background:#3e628d;color:white}.remarks{border:1px solid #888;padding:8px;margin-top:12px;min-height:38px}.result{text-align:center;border:1px solid #888;padding:8px;font-weight:bold;margin-top:12px}.sign{display:flex;justify-content:space-between;margin-top:65px}.sign div{width:28%;text-align:center;border-top:1px solid #333;padding-top:5px}.bottom{display:flex;justify-content:space-between;margin-top:10px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
- </style></head><body><div class="sheet">${b.logo?`<img class="logo" src="${b.logo}">`:''}<h1 class="school">${esc(b.schoolName||'YOUR SCHOOL NAME')}</h1><p class="center">${esc(b.address||'School Address')}</p><p class="center">${[b.phone?'Phone: '+b.phone:'',b.email?'Email: '+b.email:'',b.website||'',b.registration?'Govt. Regd No: '+b.registration:'',b.udise?'DISE Code: '+b.udise:''].filter(Boolean).map(esc).join(' | ')}</p>${b.motto?`<p class="center"><i>${esc(b.motto)}</i></p>`:''}<div class="title">${esc(b.reportTitle||'FINAL TERM REPORT CARD')} ${esc(formatAcademicYear(r.academicYear))}</div><div class="student"><div><b>ADMISSION NO.:</b>${esc(s.admissionNo||s.admissionNumber||s.roll||'-')}</div><div><b>STANDARD:</b>${esc(s.className||'-')}</div><div><b>STUDENT'S NAME:</b>${esc(s.name||'-')}</div><div><b>DOB:</b>${esc(s.dob||s.dateOfBirth||'-')}</div><div><b>FATHER'S NAME:</b>${esc(s.fatherName||'-')}</div><div><b>MOTHER'S NAME:</b>${esc(s.motherName||'-')}</div></div><table class="marks"><thead><tr><th>SUBJECTS (Scholastics Area)</th><th>Unit-I</th><th>Term-I</th><th>Unit-II</th><th>Term-II</th><th>F.M.</th><th>M.O.</th><th>PER (%)</th><th>GRADE</th></tr><tr><th>(Max Marks)</th><th>50</th><th>100</th><th>50</th><th>100</th><th>300</th><th></th><th></th><th></th></tr></thead><tbody>${markRows}<tr class="summary"><td>Overall Marks</td>${colTotals.map(x=>`<td>${x}</td>`).join('')}<td>${max}</td><td>${total}</td><td>${pct.toFixed(1)}%</td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr class="summary"><td>Percentage</td>${colTotals.map((x,i)=>`<td>${(x/(m.length*[50,100,50,100][i]||1)*100).toFixed(1)}%</td>`).join('')}<td></td><td></td><td>${pct.toFixed(1)}%</td><td></td></tr><tr class="summary"><td>Grade</td>${colTotals.map((x,i)=>`<td>${grade(x/(m.length*[50,100,50,100][i]||1)*100)}</td>`).join('')}<td></td><td></td><td></td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr><td>Rank</td><td colspan="8">${esc(r.rank||'-')}</td></tr></tbody></table><div class="lower"><div><table class="mini"><tr><th colspan="3">ATTENDANCE</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr><tr><td>Present days / Working days</td><td>${esc(r.attendance||'-')}</td><td>${esc(r.attendance||'-')}</td></tr></table><table class="mini"><tr><th colspan="3">SUBJECTS (Co-Scholastic Area)</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr>${(r.coScholastic||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div><div><table class="mini"><tr><th colspan="3">SUBJECTS (Personality Development)</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr>${(r.personality||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div></div><div class="remarks"><b>Remarks:</b> ${esc(r.remarks||'-')}</div><div class="result">Results: ${esc(r.calculation?.result||'-')}</div><div class="bottom"><span>Date: ${new Date().toLocaleDateString('en-GB')}</span></div><div class="sign"><div>Signature of Class Teacher<br>${esc(r.teacherName||'')}</div><div></div><div>Signature of Principal<br>${esc(r.principalName||b.principal||'')}</div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`)
- printWindow.document.close()
+ `
+ const markup=`<div class="sheet">${b.logo?`<img class="logo" src="${esc(b.logo)}">`:''}<h1 class="school">${esc(b.schoolName||'YOUR SCHOOL NAME')}</h1><p class="center">${esc(b.address||'School Address')}</p><p class="center">${[b.phone?'Phone: '+b.phone:'',b.email?'Email: '+b.email:'',b.website||'',b.registration?'Govt. Regd No: '+b.registration:'',b.udise?'DISE Code: '+b.udise:''].filter(Boolean).map(esc).join(' | ')}</p>${b.motto?`<p class="center"><i>${esc(b.motto)}</i></p>`:''}<div class="title">${esc(b.reportTitle||'FINAL TERM REPORT CARD')} ${esc(formatAcademicYear(r.academicYear))}</div><div class="student"><div><b>ADMISSION NO.:</b>${esc(s.admissionNo||s.admissionNumber||s.roll||'-')}</div><div><b>STANDARD:</b>${esc(s.className||'-')}</div><div><b>STUDENT'S NAME:</b>${esc(s.name||'-')}</div><div><b>DOB:</b>${esc(s.dob||s.dateOfBirth||'-')}</div><div><b>FATHER'S NAME:</b>${esc(s.fatherName||'-')}</div><div><b>MOTHER'S NAME:</b>${esc(s.motherName||'-')}</div></div><table class="marks"><thead><tr><th>SUBJECTS (Scholastics Area)</th><th>Unit-I</th><th>Term-I</th><th>Unit-II</th><th>Term-II</th><th>F.M.</th><th>M.O.</th><th>PER (%)</th><th>GRADE</th></tr><tr><th>(Max Marks)</th><th>50</th><th>100</th><th>50</th><th>100</th><th>300</th><th></th><th></th><th></th></tr></thead><tbody>${markRows}<tr class="summary"><td>Overall Marks</td>${colTotals.map(x=>`<td>${x}</td>`).join('')}<td>${esc(max)}</td><td>${esc(total)}</td><td>${pct.toFixed(1)}%</td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr class="summary"><td>Percentage</td>${colTotals.map((x,i)=>`<td>${(x/(m.length*[50,100,50,100][i]||1)*100).toFixed(1)}%</td>`).join('')}<td></td><td></td><td>${pct.toFixed(1)}%</td><td></td></tr><tr class="summary"><td>Grade</td>${colTotals.map((x,i)=>`<td>${grade(x/(m.length*[50,100,50,100][i]||1)*100)}</td>`).join('')}<td></td><td></td><td></td><td>${esc(r.calculation?.grade||'-')}</td></tr><tr><td>Rank</td><td colspan="8">${esc(r.rank||'-')}</td></tr></tbody></table><div class="lower"><div><table class="mini"><tr><th colspan="3">ATTENDANCE</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr><tr><td>Present days / Working days</td><td>${esc(r.attendance||'-')}</td><td>${esc(r.attendance||'-')}</td></tr></table><table class="mini"><tr><th colspan="3">SUBJECTS (Co-Scholastic Area)</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr>${(r.coScholastic||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div><div><table class="mini"><tr><th colspan="3">SUBJECTS (Personality Development)</th></tr><tr><th></th><th>Term-I</th><th>Term-II</th></tr>${(r.personality||[]).map(x=>`<tr><td>${esc(x.subject)}</td><td>${esc(x.half)}</td><td>${esc(x.annual)}</td></tr>`).join('')}</table></div></div><div class="remarks"><b>Remarks:</b> ${esc(r.remarks||'-')}</div><div class="result">Results: ${esc(r.calculation?.result||'-')}</div><div class="bottom"><span>Date: ${new Date().toLocaleDateString('en-GB')}</span></div><div class="sign"><div>Signature of Class Teacher<br>${esc(r.teacherName||'')}</div><div></div><div>Signature of Principal<br>${esc(r.principalName||b.principal||'')}</div></div></div>`
+ previewReport(document.querySelector('#reportSearch'),markup,css)
+
 }
 
 // ==========================================
@@ -1076,9 +1115,7 @@ function applyPromotion(student, status, toClass, toYear, remarks='') {
   const fromClass = student.className || ''
   if (status === 'Promoted' && !toClass) throw new Error('Choose a destination class for promotion.')
   const entry = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()+Math.random()), studentId: student.id, studentName: student.name, roll: student.roll, fromClass, toClass: status === 'Repeated' ? fromClass : (status === 'Transferred' ? fromClass : toClass), fromYear, toYear: toYear.trim(), status, remarks, date: today() }
-  promotions.push(entry)
-  student.promotionHistory = student.promotionHistory || []
-  student.promotionHistory.push(entry)
+  student={...student}
   student.status = status === 'Transferred' ? 'Transferred' : 'Active'
   if (status === 'Promoted' && student.className !== toClass) {
     student.className = toClass
@@ -1086,8 +1123,27 @@ function applyPromotion(student, status, toClass, toYear, remarks='') {
   }
   if (status === 'Repeated') student.className = fromClass
   student.academicYear = toYear.trim()
-  saveData(STORAGE.students, students)
-  saveData(STORAGE.promotions, promotions)
+  return {student,entry}
+}
+
+async function commitPromotions(pairs){
+  if(!cloudReady)throw Error('Reconnect before saving promotions.')
+  const panel=document.querySelector('.layout')
+  panel.inert=true
+  let count=0
+  try{
+    await saveDecisions(pairs,chunk=>{
+      for(const {student,entry} of chunk){
+        const i=students.findIndex(s=>s.id===student.id)
+        if(i>=0)students[i]=student
+        promotions.push(entry)
+        count++
+      }
+      cacheRecord(STORAGE.students,JSON.stringify(students))
+      cacheRecord(STORAGE.promotions,JSON.stringify(promotions))
+    })
+  }catch(err){throw Error(count+' decisions confirmed. Reload before retrying. '+err.message)}
+  finally{panel.inert=false}
 }
 
 function renderPromotionHistory(search='') {
@@ -1107,10 +1163,17 @@ app.addEventListener('click', async event => {
     event.preventDefault()
     const page = pageLink.dataset.page
 
-    if (page === 'dashboard') showDashboard()
+    if(page==='new-student'){showStudents();openStudentModal()}
+    else if (page === 'dashboard') showDashboard()
     else if (page === 'students') showStudents()
     else if (page === 'classes') showClasses()
-    else if (page === 'attendance') showAttendance()
+    else if (page === 'attendance') {
+      try { showAttendance() } catch(e){ alert(e.message) }
+    }
+    else if(page==='calendar'){
+      layout('calendar','School Calendar','Events, holidays and working days','<div id="calendarRoot"></div>')
+      openCalendar(document.querySelector('#calendarRoot'),true,classes,branding.schoolName||'Kids Enlighten Academy')
+    }
     else if (page === 'exam-attendance') showExamAttendance()
     else if (page === 'fees') showFees()
     else if (page === 'legacy-fees') showLegacyFees()
@@ -1121,7 +1184,10 @@ app.addEventListener('click', async event => {
     else if (page === 'branding') showBranding()
     else if (page === 'backup') showBackup()
     else if (page === 'promotion') showPromotion()
-    else alert('The Teachers module has not been added yet.')
+    else if(page==='teachers'||page==='staff-reviews'){
+      layout('teachers','Teachers','Staff, teaching assignments and approvals','<div id="staff"></div>')
+      teacherPortal(document.querySelector('#staff'), {reviews:page==='staff-reviews',classes,students,calculateReport,year:activeAcademicYear, count:n=>teacherCount=n})
+    }
     return
   }
 
@@ -1224,8 +1290,9 @@ app.addEventListener('click', async event => {
   if (event.target.closest('#saveAcademicYearBtn')) {
     const value = normalizeAcademicYear(document.querySelector('#activeAcademicYear')?.value)
     if (!value) return alert('Enter an academic year, for example 2026-27.')
+    if(!await saveData(STORAGE.academicYear, value))return
     activeAcademicYear = value
-    saveData(STORAGE.academicYear, value)
+    if(currentPage!=='promotion')return
     alert('Active academic year saved.')
     showPromotion()
     return
@@ -1242,7 +1309,7 @@ app.addEventListener('click', async event => {
     const duplicate = ids.map(id => students.find(s=>s.id===id)).find(st => promotions.some(p => p.studentId === st?.id && p.fromYear === activeAcademicYear && p.toYear === toYear.trim()))
     if (duplicate) return alert(`${duplicate.name} already has a promotion decision for ${toYear}. No students were changed.`)
     try {
-      ids.forEach(id => applyPromotion(students.find(s=>s.id===id), status, toClass, toYear, 'Bulk class action'))
+      await commitPromotions(ids.map(id => applyPromotion(students.find(s=>s.id===id), status, toClass, toYear, 'Bulk class action')))
       alert(`${ids.length} student decision(s) saved.`)
       showPromotion()
     } catch (error) { alert(error.message) }
@@ -1255,7 +1322,7 @@ app.addEventListener('click', async event => {
     const toYear = normalizeAcademicYear(document.querySelector('#individualToYear').value)
     const remarks = document.querySelector('#individualRemarks').value
     try {
-      applyPromotion(students.find(s=>s.id===id), status, toClass, toYear, remarks)
+      await commitPromotions([applyPromotion(students.find(s=>s.id===id), status, toClass, toYear, remarks)])
       alert('Student promotion decision saved.')
       showPromotion()
     } catch (error) { alert(error.message) }
@@ -1365,6 +1432,9 @@ app.addEventListener('input', event => {
 })
 
 app.addEventListener('change', event => {
+  if(event.target.matches('.attendance-status'))rollDirty=true
+  if(event.target.id==='attendanceDate'){document.querySelector('.calWarn').textContent=caution(event.target.value);rollDirty=false;watchRoll()}
+  if(event.target.id==='attendanceClass')rollDirty=false
   if (event.target.id === 'bulkFromClass') loadBulkStudents()
   if (event.target.id === 'promotionSearch') renderPromotionHistory(event.target.value)
   if (event.target.id === 'backupReminder') {
@@ -1585,20 +1655,31 @@ app.addEventListener('submit', async event => {
 // ==========================================
 
 watchLogin(async (user) => {
+  resetCalendar()
+  stopInbox?.();stopRoll?.();livePending=[];reviewItems=null
   if (user) {
     cloudReady = false
     cloudErrorShown = false
-    app.innerHTML = '<div class="login-page"><div class="login-card"><h2>Loading school records...</h2><p>Please wait while your secure school data is loaded.</p></div></div>'
+    app.innerHTML = '<div class="login-page"><div class="login-card"><progress aria-label="Loading school records"></progress><h2>Loading school records…</h2><p>Please wait while your secure school data is loaded.</p></div></div>'
 
     try {
-      const cloud = await loadSchoolData()
+      const administrator=await adminUser(user)
+      if(getAuth().currentUser?.uid!==user.uid)return
+      if (!administrator) {
+        app.innerHTML='<div id="staff"></div>'
+        return teacherPortal(document.querySelector('#staff'))
+      }
+      const [team,cloud]=await Promise.all([staffList(),loadSchoolData()])
+      if(getAuth().currentUser?.uid!==user.uid)return
+      teacherCount=team.filter(t=>t.active).length
       students = cloud.students
       // Existing database IDs are preserved; only the display code is added.
       for (let i=0;i<students.length;i++) {
         if (!students[i].studentCode) students[i]=await assignStudentCode(students[i],maxStudentCode(),true)
       }
+      if(getAuth().currentUser?.uid!==user.uid)return
       classes = cloud.classes
-      attendance = cloud.attendance
+      attendance = []
       fees = cloud.fees
       reports = cloud.reports
       promotions = cloud.promotions
@@ -1606,18 +1687,21 @@ watchLogin(async (user) => {
       branding = { ...(cloud.branding.id ? cloud.branding : branding), logo: branding.logo || '' }
       activeAcademicYear = normalizeAcademicYear(cloud.academicYear) || currentAcademicYear()
 
-      localStorage.setItem(STORAGE.students, JSON.stringify(students))
-      localStorage.setItem(STORAGE.classes, JSON.stringify(classes))
-      localStorage.setItem(STORAGE.attendance, JSON.stringify(attendance))
-      localStorage.setItem(STORAGE.fees, JSON.stringify(fees))
-      localStorage.setItem(STORAGE.reports, JSON.stringify(reports))
-      localStorage.setItem(STORAGE.promotions, JSON.stringify(promotions))
-      localStorage.setItem(STORAGE.branding, JSON.stringify(branding))
-      localStorage.setItem(STORAGE.academicYear, activeAcademicYear)
+      cacheRecord(STORAGE.students, JSON.stringify(students))
+      cacheRecord(STORAGE.classes, JSON.stringify(classes))
 
+      cacheRecord(STORAGE.fees, JSON.stringify(fees))
+      cacheRecord(STORAGE.reports, JSON.stringify(reports))
+      cacheRecord(STORAGE.promotions, JSON.stringify(promotions))
+      try{localStorage.setItem(STORAGE.branding, JSON.stringify(branding))}catch(error){console.warn("Device branding cache full",error)}
+      cacheRecord(STORAGE.academicYear, activeAcademicYear)
+
+      if(getAuth().currentUser?.uid!==user.uid)return
       cloudReady = true
+      bindInbox()
       showDashboard()
     } catch (error) {
+      if(getAuth().currentUser?.uid!==user.uid)return
       console.error('Could not load school records from Firestore:', error)
       app.innerHTML = '<div class="login-page"><div class="login-card"><h2>Could not load school records</h2><p>The account is signed in, but the school database could not be reached. Check your internet connection and Firestore security rules, then reload this page.</p><button id="retryCloudLoad" type="button">Try Again</button><button id="cloudLogout" type="button">Log Out</button></div></div>'
       document.querySelector('#retryCloudLoad')?.addEventListener('click', () => window.location.reload())

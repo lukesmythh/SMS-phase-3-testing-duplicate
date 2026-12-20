@@ -1,0 +1,54 @@
+.schoolCal,.calDialog{font:14px/1.45 system-ui,sans-serif;color:#182f52;background:white;padding:clamp(10px,2vw,24px);border:1px solid #dbe3ed;border-radius:12px;min-width:0}
+.calBar,.calLegend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.calBar strong{font-size:19px}
+.calBar>div,.calBar>select+button{margin-left:auto}
+.calBar>div{display:flex;gap:3px;flex-wrap:wrap}
+:is(#staff,.kea) .schoolCal :is(button,select),.calDialog :is(input,button,select,textarea){font:inherit;padding:9px 12px;color:#182f52;background:white;border:1px solid #cbd7e3;border-radius:7px;cursor:pointer;width:auto;max-width:100%;margin:0}
+.schoolCal .solid,.calDialog .solid,.schoolCal .picked>button:first-child{background:#162f55!important;color:white!important}
+.schoolCal button:hover,.calDialog button:hover{box-shadow:0 0 0 2px #89aace}
+.calPaper>h2{display:none}
+.calPaper small{display:block;margin:8px 0;color:#526882}
+.calGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid #dbe3ed;border-left:1px solid #dbe3ed;margin:15px 0}
+.calGrid>*{padding:5px;border-right:1px solid #dbe3ed;border-bottom:1px solid #dbe3ed;min-width:0}
+.calGrid>b{text-align:center;padding:10px 0;background:#edf3fa}
+.calGrid.Month>div{min-height:100px}
+.calGrid .closed{background:#f2f5fa}
+.calGrid.Week{text-align:center}
+.calGrid i{display:block;background:#2460a3;border-radius:50%;width:5px;height:5px;margin:2px auto}
+.calGrid>div>button:first-child{border-radius:50%!important;border:0!important;font-weight:bold!important;padding:0!important;width:32px!important;height:32px}
+.calGrid .now{outline:1px solid #235891}
+:is(#staff,.kea) .schoolCal button.calEvent,.calDialog button.calEvent{display:block;width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;background:color-mix(in srgb,var(--tone) 10%,white);border:none;border-left:3px solid var(--tone);color:var(--tone);padding:6px;margin:4px 0;font-size:13px;font-weight:600}
+.calLegend{margin:18px 0 0;gap:12px;font-size:12px}
+.calRow{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;padding:9px 0;border-bottom:1px solid #e2eaf3;break-inside:avoid}
+.calYear{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.calYear article{border:1px solid #dbe3ed;padding:12px;border-radius:9px}
+.calDialog{margin:auto;width:min(94vw,460px);max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+.calDialog::backdrop{background:#10264166}
+.calDialog label{display:block;margin:10px 0}
+.calDialog label[hidden]{display:none!important}
+.calDialog :is(input,textarea,select){width:100%;display:block;cursor:auto;font-size:16px}
+.calDialog .danger,.calDialog [role=alert]{color:#a42038}
+.calDialog .calBar{margin:16px 0 0;justify-content:end}
+@media(max-width:750px){
+ :is(#staff,.kea) .schoolCal{padding:8px}
+ .calGrid.Month{overflow:auto;grid-template-columns:repeat(7,minmax(88px,1fr))}
+ .calGrid.Week>div{padding:2px 0}
+ .calBar>div{margin-left:0}
+ :is(#staff,.kea) .schoolCal .calBar button{font-size:13px;padding:10px 8px}
+ .calRow{grid-template-columns:90px minmax(0,1fr)}
+}
+@media print{
+ body:has(.schoolCal) :is(.main>header,footer,.calBar,.portalCredit,section>output,section>small,section>h2,.schoolCal>[role=status],#kea-offline){display:none!important}
+ body:has(.schoolCal) :is(.layout,.main,#staff.portal,#staff.portal section,.schoolCal){display:block!important;margin:0!important;padding:0!important;border:0;min-height:0}
+ .calPaper{print-color-adjust:exact}
+ .calPaper>h2{display:block!important}
+ .calGrid.Month{overflow:visible;grid-template-columns:repeat(7,minmax(0,1fr))}
+ .calYear{display:block}
+ .calYear article{break-inside:avoid;margin:10px 0}
+ :is(#staff,.kea) .schoolCal .calPaper button{display:block!important;font-size:11px;padding:3px}
+}
+.calDialog .wbDay{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #e3eaf4;margin:0;cursor:pointer}
+.calDialog .wbDay input{width:19px;height:19px;flex:none;accent-color:#153b69}
+.calDialog .wbDay:has(:disabled){color:#66768c}
+.calDialog .wbCount{font-weight:bold;margin:8px 0}
+.calDialog button:disabled{opacity:.5}
