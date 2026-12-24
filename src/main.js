@@ -38,6 +38,7 @@ function watchRoll(){
  },err=>{console.error(err);const n=document.querySelector('#rollNotice')||document.querySelector('#dailyCount');if(n)n.textContent='Attendance sync failed. Reload to retry.'})
 }
 import { teacherPortal, adminUser, staffList } from './teachers.js'
+import { uniqueSubjects } from './subjects.js'
 let teacherCount = 0
 import { downloadCloudBackup, validateCloudBackup, restoreCloudBackup } from './schoolBackup.js'
 import { validateFeeBackup, restoreFeeBackup } from './feeBackup.js'
@@ -64,9 +65,9 @@ function mountExamAttendance(root,settings){
  root.textContent='Loading…'
  import('./examAttendance.js').then(mod=>{if(root.isConnected)return mod.mountExamAttendance(root,settings)}).catch(e=>{console.error(e);root.textContent='Unable to load this module. Please reopen it.'})
 }
-import { currentAcademicYear, formatAcademicYear, mountExaminations, normalizeAcademicYear } from './examinations.js'
+import { currentAcademicYear, formatAcademicYear, mountExaminations, normalizeAcademicYear, normalizeSchoolAcademicYear } from './examinations.js'
 import { loginUser, watchLogin, logoutUser } from './auth.js'
-import { loadSchoolData, saveSchoolData, assignStudentCode, saveDecisions } from './cloudStore.js'
+import { loadSchoolData, loadSchoolCollection, saveSchoolData, assignStudentCode, assignMissingStudentCodes, saveDecisions } from './cloudStore.js'
 
 // ==========================================
 // 1. DATA STORAGE
@@ -98,7 +99,7 @@ let fees = readData(STORAGE.fees)
 let reports = readData(STORAGE.reports)
 let branding = (() => { try { return JSON.parse(localStorage.getItem(STORAGE.branding) || '{}') } catch { return {} } })()
 let promotions = readData(STORAGE.promotions)
-let activeAcademicYear = normalizeAcademicYear(localStorage.getItem(STORAGE.academicYear)) || currentAcademicYear()
+let activeAcademicYear = normalizeSchoolAcademicYear(localStorage.getItem(STORAGE.academicYear)) || currentAcademicYear()
 
 let cloudReady = false
 let cloudErrorShown = false
@@ -132,6 +133,7 @@ function saveData(key, data) {
 let editingId = null
 let editingClassId = null
 let currentPage = 'dashboard'
+const deferredSchoolData = new Map()
 
 const app = document.querySelector('#app')
 
@@ -369,6 +371,31 @@ function showDashboard() {
   })
 }
 
+async function openDeferredPage(page, title, key, render) {
+  layout(page, title, '', '<p class="panel" id="schoolRecordsStatus" role="status">Loading records…</p>')
+  const status = document.querySelector('#schoolRecordsStatus')
+  let request = deferredSchoolData.get(key)
+  if (!request) {
+    const isCurrent = () => deferredSchoolData.get(key) === request
+    request = loadSchoolCollection(key, isCurrent).then(rows => {
+      if (!isCurrent()) return
+      if (key === STORAGE.fees) fees = rows
+      if (key === STORAGE.reports) reports = rows
+      if (key === STORAGE.promotions) promotions = rows
+      cacheRecord(key, JSON.stringify(rows))
+    })
+    deferredSchoolData.set(key, request)
+  }
+  try {
+    await request
+    if (status.isConnected) render()
+  } catch (error) {
+    console.error(error)
+    if (deferredSchoolData.get(key) === request) deferredSchoolData.delete(key)
+    if (status.isConnected) status.textContent = 'Could not load records. Reopen this page to retry.'
+  }
+}
+
 // ==========================================
 // 3. STUDENT MANAGEMENT
 // ==========================================
@@ -577,6 +604,10 @@ function showClasses() {
             <label>Class Teacher (Optional)</label>
             <input name="classTeacher">
 
+            <label>Exam subjects (optional)</label>
+            <input name="subjects" placeholder="English, Mathematics, Hindi">
+            <small>Separate subjects with commas. Sections of the same class share this list.</small>
+
             <button type="submit" class="primary-btn save-btn">Save Class</button>
           </form>
         </div>
@@ -630,6 +661,7 @@ function openClassModal(record = null) {
     form.elements.name.value = record.name
     form.elements.section.value = record.section
     form.elements.classTeacher.value = record.classTeacher || ''
+    form.elements.subjects.value = Array.isArray(record.subjects) ? record.subjects.join(', ') : ''
   }
 
   document.querySelector('#classModal').classList.add('show')
@@ -958,10 +990,10 @@ function showExaminations() {
 }
 
 function showBulkMarks() {
-  layout('bulk-marks', 'Bulk Marks Entry', 'Enter one subject for a class using the current student roster', `
+  layout('bulk-marks', 'Bulk Marks Entry', 'Check subject progress and enter marks for a class', `
     <section class="panel examination-panel" id="bulkMarksPanel"></section>`)
   mountBulkMarks(document.querySelector('#bulkMarksPanel'), {
-    year: activeAcademicYear, classes, students, escapeHTML, calculateResult: calculateReport
+    year: activeAcademicYear, classes, students, escapeHTML, calculateResult: calculateReport, staffList
   })
 }
 
@@ -1175,15 +1207,15 @@ app.addEventListener('click', async event => {
       openCalendar(document.querySelector('#calendarRoot'),true,classes,branding.schoolName||'Kids Enlighten Academy')
     }
     else if (page === 'exam-attendance') showExamAttendance()
-    else if (page === 'fees') showFees()
-    else if (page === 'legacy-fees') showLegacyFees()
+    else if (page === 'fees') openDeferredPage('fees', 'Fees', STORAGE.fees, showFees)
+    else if (page === 'legacy-fees') openDeferredPage('fees', 'Fees', STORAGE.fees, showLegacyFees)
     else if (page === 'examinations') showExaminations()
     else if (page === 'bulk-marks') showBulkMarks()
     else if (page === 'exam-report-cards') showExamReportCards()
-    else if (page === 'reports') showReports()
+    else if (page === 'reports') openDeferredPage('reports', 'Annual Report Cards', STORAGE.reports, showReports)
     else if (page === 'branding') showBranding()
     else if (page === 'backup') showBackup()
-    else if (page === 'promotion') showPromotion()
+    else if (page === 'promotion') openDeferredPage('promotion', 'Student Promotion', STORAGE.promotions, showPromotion)
     else if(page==='teachers'||page==='staff-reviews'){
       layout('teachers','Teachers','Staff, teaching assignments and approvals','<div id="staff"></div>')
       teacherPortal(document.querySelector('#staff'), {reviews:page==='staff-reviews',classes,students,calculateReport,year:activeAcademicYear, count:n=>teacherCount=n})
@@ -1272,6 +1304,8 @@ app.addEventListener('click', async event => {
         : ' This older backup leaves fee schedules, student fee cards, and receipts as they are.'
       if (!confirm(`Restore school data from this backup? This can replace current school records.${feeMessage} Download a fresh backup before proceeding.`)) return
 
+      const deferredKeys = [STORAGE.fees, STORAGE.reports, STORAGE.promotions]
+      await Promise.all(parsedEntries.filter(([key]) => deferredKeys.includes(key)).map(([key]) => loadSchoolCollection(key)))
       if (feeRecords?.length) await restoreFeeBackup(feeRecords)
       for (const [key, value] of parsedEntries) {
         await saveSchoolData(key, value)
@@ -1493,6 +1527,8 @@ app.addEventListener('submit', async event => {
     record.name = record.name.trim()
     record.section = record.section.trim().toUpperCase()
     record.classTeacher = record.classTeacher.trim()
+    record.subjects = uniqueSubjects(record.subjects.split(','))
+    if (record.subjects.some(subject => subject.length > 100)) return alert('Subject names must be 100 characters or shorter.')
 
     const duplicate = classes.some(c =>
       c.name.toLowerCase() === record.name.toLowerCase() &&
@@ -1656,6 +1692,7 @@ app.addEventListener('submit', async event => {
 
 watchLogin(async (user) => {
   resetCalendar()
+  deferredSchoolData.clear()
   stopInbox?.();stopRoll?.();livePending=[];reviewItems=null
   if (user) {
     cloudReady = false
@@ -1669,30 +1706,26 @@ watchLogin(async (user) => {
         app.innerHTML='<div id="staff"></div>'
         return teacherPortal(document.querySelector('#staff'))
       }
-      const [team,cloud]=await Promise.all([staffList(),loadSchoolData()])
-      if(getAuth().currentUser?.uid!==user.uid)return
+      const isCurrent = () => getAuth().currentUser?.uid === user.uid
+      const [team,cloud]=await Promise.all([staffList(),loadSchoolData(isCurrent)])
+      if (!isCurrent()) return
       teacherCount=team.filter(t=>t.active).length
       students = cloud.students
-      // Existing database IDs are preserved; only the display code is added.
-      for (let i=0;i<students.length;i++) {
-        if (!students[i].studentCode) students[i]=await assignStudentCode(students[i],maxStudentCode(),true)
-      }
-      if(getAuth().currentUser?.uid!==user.uid)return
+      const roster = await assignMissingStudentCodes(students, maxStudentCode(), isCurrent)
+      if (!isCurrent()) return
+      students = roster
       classes = cloud.classes
       attendance = []
-      fees = cloud.fees
-      reports = cloud.reports
-      promotions = cloud.promotions
+      fees = []
+      reports = []
+      promotions = []
       // The logo remains in this browser for now; other branding settings sync to Firestore.
       branding = { ...(cloud.branding.id ? cloud.branding : branding), logo: branding.logo || '' }
-      activeAcademicYear = normalizeAcademicYear(cloud.academicYear) || currentAcademicYear()
+      activeAcademicYear = normalizeSchoolAcademicYear(cloud.academicYear) || currentAcademicYear()
 
       cacheRecord(STORAGE.students, JSON.stringify(students))
       cacheRecord(STORAGE.classes, JSON.stringify(classes))
 
-      cacheRecord(STORAGE.fees, JSON.stringify(fees))
-      cacheRecord(STORAGE.reports, JSON.stringify(reports))
-      cacheRecord(STORAGE.promotions, JSON.stringify(promotions))
       try{localStorage.setItem(STORAGE.branding, JSON.stringify(branding))}catch(error){console.warn("Device branding cache full",error)}
       cacheRecord(STORAGE.academicYear, activeAcademicYear)
 

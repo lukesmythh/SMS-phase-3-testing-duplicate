@@ -1,6 +1,6 @@
 import {previewReport} from './reportPrint.js'
 import printStyles from './examReportCards.css?inline'
-import { collection, doc, getDocsFromServer, getDocFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { collection, doc, getDocsFromServer, getDocFromServer, limit, query, runTransaction, serverTimestamp, startAfter, where } from 'firebase/firestore'
 import { db } from './firebase.js'
 import { examinations, examResultRef, formatAcademicYear, normalizeAcademicYear } from './examinations.js'
 import { examAttendanceRef } from './examAttendance.js'
@@ -247,6 +247,10 @@ export function renderExamReportCard({ title, examId, academicYear, student, bra
 }
 
 export function mountExamReportCards(root, { year, students, branding, escapeHTML: e }) {
+  const classOf = student => String(student.className ?? '').trim()
+  const sectionOf = student => String(student.section ?? '').trim()
+  const naturalOrder = new Intl.Collator(undefined, { numeric: true })
+  const classNames = [...new Set(students.map(classOf).filter(Boolean))].sort(naturalOrder.compare)
   root.innerHTML = `
     <div class="exam-report-tabs exam-report-controls" role="group" aria-label="Exam report views">
       <button type="button" id="showSavedExamReports" aria-pressed="true">Saved Reports</button>
@@ -263,6 +267,7 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         <label>Section <select id="savedReportSection"></select></label>
       </div>
       <button type="button" id="resetSavedExamReports" class="edit-btn">Reset filters</button>
+      <p id="savedReportLoading" role="status" hidden></p>
       <div id="savedExamReportResults"></div>
     </section>
     <form id="examReportLookup" class="exam-report-controls" hidden>
@@ -271,20 +276,28 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         <label>Report card
           <select name="examId">${Object.entries(reportTitles).map(([id, title]) => `<option value="${id}">${id === 'annual' ? 'Term-II · ' : ''}${title}</option>`).join('')}</select>
         </label>
-        <label>Student
-          <select name="studentId" required>
-            <option value="">Select student</option>
-            ${students.map(student => `<option value="${e(student.id)}">${e(student.name)} — ${e(student.className)}${student.section ? ' / ' + e(student.section) : ''} — Roll ${e(student.roll)}</option>`).join('')}
+        <label>Class
+          <select name="className" required>
+            <option value="">Select class</option>
+            ${classNames.map((name, index) => `<option value="${index}">${e(name)}</option>`).join('')}
+            <option value="all">All classes</option>
           </select>
+        </label>
+        <label>Section
+          <select name="section" disabled><option value="">All sections</option></select>
+        </label>
+        <label>Student
+          <select name="studentId" required disabled><option value="">Select a class first</option></select>
         </label>
       </div>
       <button type="submit" class="primary-btn">Generate report card</button>
     </form>
-    <p role="status" class="form-help exam-report-controls" hidden></p>
+    <p id="examReportStatus" role="status" class="form-help exam-report-controls" hidden></p>
     <div id="examReportOutput"></div>`
 
   const lookup = root.querySelector('form')
-  const status = root.querySelector('[role="status"]')
+  const status = root.querySelector('#examReportStatus')
+  const { className: reportClass, section: reportSection, studentId: reportStudent } = lookup.elements
   const output = root.querySelector('#examReportOutput')
   const generate = lookup.querySelector('button')
   const savedList = root.querySelector('#savedExamReports')
@@ -296,12 +309,15 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
   const classFilter = root.querySelector('#savedReportClass')
   const sectionFilter = root.querySelector('#savedReportSection')
   const results = root.querySelector('#savedExamReportResults')
+  const listStatus = root.querySelector('#savedReportLoading')
   const cache = new Map()
   const pageSize = 20
   let page = 1
   let entries = []
   let matched = []
   let dirty = false
+  let listRequest = 0
+  let loadingYear = ''
 
   function setBusy(busy) {
     for (const control of [generate, savedTab, generateTab, yearFilter]) control.disabled = busy
@@ -326,6 +342,26 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     const options = [...new Set(values.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }))
     select.innerHTML = `<option value="">${label}</option>` + options.map(value => `<option value="${e(value)}">${e(value)}</option>`).join('')
     if (options.some(value => String(value) === previous)) select.value = previous
+  }
+
+  function updateReportStudents() {
+    const selectedClass = reportClass.value
+    const classRoster = selectedClass === 'all' ? students : students.filter(student =>
+      classOf(student) === classNames[Number(selectedClass)]
+    )
+    const sections = selectedClass && selectedClass !== 'all' ? classRoster.map(sectionOf) : []
+    fillOptions(reportSection, sections, 'All sections')
+    reportSection.disabled = reportSection.options.length < 2
+    const roster = selectedClass ? classRoster.filter(student =>
+      !reportSection.value || sectionOf(student) === reportSection.value
+    ) : []
+    roster.sort((a, b) => naturalOrder.compare(String(a.roll ?? ''), String(b.roll ?? '')) ||
+      naturalOrder.compare(String(a.name ?? ''), String(b.name ?? '')))
+    reportStudent.disabled = roster.length === 0
+    const placeholder = !selectedClass ? 'Select a class first' : roster.length ? 'Select student' : 'No students found'
+    reportStudent.innerHTML = `<option value="">${placeholder}</option>` + roster.map(student =>
+      `<option value="${e(student.id)}">${e(student.name)} — ${e(classOf(student))}${sectionOf(student) ? ' / ' + e(sectionOf(student)) : ''} — Roll ${e(student.roll)}</option>`
+    ).join('')
   }
 
   function filterReports(resetPage = true) {
@@ -379,29 +415,60 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
   async function loadReports(resetPage = true) {
     if (generate.disabled) return
     const academicYear = normalizeAcademicYear(yearFilter.value)
+    if (academicYear && academicYear === loadingYear) {
+      if (resetPage) filterReports()
+      return
+    }
+    const request = ++listRequest
+    const isCurrent = () => root.isConnected && request === listRequest
+    const progress = text => {
+      listStatus.textContent = text
+      listStatus.hidden = !text
+    }
+    loadingYear = academicYear
     entries = []
     results.replaceChildren()
-    if (!academicYear) return message('Enter an academic year such as 2026-27.')
-    setBusy(true)
+    if (!academicYear) return progress('Enter an academic year such as 2026-27.')
     try {
       if (!cache.has(academicYear)) {
-        message('Loading saved report cards…')
-        const reports = await getDocsFromServer(query(
-          collection(db, 'school_exam_report_notes'), where('academicYear', '==', academicYear)
-        ))
-        const saved = reports.docs.map(item => item.data()).filter(item => item.snapshot?.student && Object.hasOwn(examinations, item.snapshot.examId))
-        saved.sort((a, b) => String(a.snapshot.student.name).localeCompare(String(b.snapshot.student.name)))
+        progress('Loading saved report cards…')
+        const source = query(collection(db, 'school_exam_report_notes'), where('academicYear', '==', academicYear))
+        const saved = []
+        const sortByName = (a, b) => String(a.snapshot.student.name).localeCompare(String(b.snapshot.student.name))
+        let cursor
+        let size = pageSize
+        let showFirstPage = true
+        while (isCurrent()) {
+          const batch = await getDocsFromServer(query(source, ...(cursor ? [startAfter(cursor)] : []), limit(size)))
+          if (!isCurrent()) return
+          for (const document of batch.docs) {
+            const record = document.data()
+            if (record.snapshot?.student && Object.hasOwn(examinations, record.snapshot.examId)) saved.push(record)
+          }
+          if (batch.size < size) break
+          if (showFirstPage && saved.length >= pageSize) {
+            entries = saved.slice().sort(sortByName)
+            filterReports(resetPage)
+            progress('First reports loaded. Search and filters will include all reports when loading finishes.')
+            showFirstPage = false
+            await new Promise(resolve => setTimeout(resolve, 0))
+          }
+          cursor = batch.docs.at(-1)
+          size = 150
+        }
+        if (!isCurrent()) return
+        saved.sort(sortByName)
         cache.set(academicYear, saved)
       }
-      if (!root.isConnected) return
+      if (!isCurrent()) return
       entries = cache.get(academicYear)
       filterReports(resetPage)
-      message('')
+      progress('')
     } catch (error) {
       console.error(error)
-      message('Could not load saved report cards. Choose Saved Reports to try again.')
+      if (isCurrent()) progress('Could not finish loading saved report cards. Choose Saved Reports to retry.')
     } finally {
-      setBusy(false)
+      if (isCurrent()) loadingYear = ''
     }
   }
 
@@ -418,6 +485,11 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
     dirty = false
     switchView('generate')
   })
+  reportClass.addEventListener('change', () => {
+    reportSection.value = ''
+    updateReportStudents()
+  })
+  reportSection.addEventListener('change', updateReportStudents)
   yearFilter.addEventListener('change', () => loadReports())
   search.addEventListener('input', () => filterReports())
   for (const filter of [examFilter, classFilter, sectionFilter]) {
@@ -678,6 +750,10 @@ export function mountExamReportCards(root, { year, students, branding, escapeHTM
         dirty = false
         sheet.innerHTML = renderExamReportCard({ ...report, notes })
         cache.delete(report.academicYear)
+        if (loadingYear === report.academicYear) {
+          listRequest++
+          loadingYear = ''
+        }
         message('Report card details saved.')
       } catch (error) {
         console.error(error)

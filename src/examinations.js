@@ -20,6 +20,15 @@ export function normalizeAcademicYear(value) {
   return `${match[1]}-${end}`
 }
 
+export function normalizeSchoolAcademicYear(value) {
+  const legacyEndYear = String(value ?? '').trim()
+  // Older school settings and teacher requests stored only the session's ending year.
+  if (/^[1-9]\d{3}$/.test(legacyEndYear)) {
+    return normalizeAcademicYear(`${Number(legacyEndYear) - 1}-${legacyEndYear}`)
+  }
+  return normalizeAcademicYear(value)
+}
+
 export function formatAcademicYear(value) {
   const year = normalizeAcademicYear(value)
   return year ? `${year.slice(0, 4)}-${year.slice(-2)}` : value

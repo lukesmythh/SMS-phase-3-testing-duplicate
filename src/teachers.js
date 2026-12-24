@@ -4,7 +4,8 @@ import app,{auth,db} from './firebase.js'
 import {initializeApp,deleteApp} from 'firebase/app'
 import {initializeAuth,inMemoryPersistence,createUserWithEmailAndPassword,signOut,EmailAuthProvider,reauthenticateWithCredential,updatePassword} from 'firebase/auth'
 import {doc,collection,getDocFromServer,getDocsFromServer,query,where,setDoc,addDoc,runTransaction,serverTimestamp,writeBatch} from 'firebase/firestore'
-import {examinations,examResultRef} from './examinations.js'
+import {currentAcademicYear,examinations,examResultRef,formatAcademicYear,normalizeSchoolAcademicYear} from './examinations.js'
+import {classSubjects,uniqueSubjects} from './subjects.js'
 const T='school_teachers', E='staff_entries', A='school_attendance'
 const ref=(c,id)=>doc(db,c,String(id))
 const read=async(c,id)=>(await getDocFromServer(ref(c,id))).data()
@@ -101,14 +102,22 @@ export function teacherPortal(root,admin){
     const t=editing
     body=form('<style>#staff .periodLine{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:12px;background:#f1f6fc;border-radius:10px;margin:10px 0}#staff .periodLine label{margin:0;min-width:112px;flex:1}#staff .periodLine :is(select,input){display:block;width:100%;margin:4px 0 0;box-sizing:border-box}#staff form h3{margin:22px 0 8px;color:#174887}#staff [role=alert]{color:#a42424}#staff #weekly{margin:15px 0}</style><h3>1 · Teacher details</h3><p>* Required fields</p>'+field('Full name *','full','text',t.name)+field('Email *','email','email',t.email,t.key?'readonly':'required')+field('Phone','phone','tel',t.phone,'')+(t.key?'':'<label>Teacher login<select id="loginMode"><option value="new">Create a new teacher login</option><option value="link">Link an existing Firebase login</option></select></label><p id="loginHint"></p>'+field('Temporary password for new login','pass','password','','minlength="8" autocomplete="new-password"')+'<button type="button" id="reveal">Show password</button>'+field('Existing Firebase UID, if already registered','existing','text','',''))+
     '<h3>2 · Teaching assignments *</h3><p>Assign at least one section. Example: English, Mathematics.</p><h4>Enter subjects separated by commas for each assigned section. Leave other sections blank.</h4>'+
-    admin.classes.map((c,i)=>field(c.name+' · '+c.section,'group'+i,'text',t.groups?.find(x=>x.id===c.id)?.subjects.join(', '),'')).join('')+
+    admin.classes.map((c,i)=>{
+     const configured=classSubjects(admin.classes,c.name)
+     return field(c.name+' · '+c.section,'group'+i,'text',t.groups?.find(x=>x.id===c.id)?.subjects.join(', '),'')+
+      (configured.length?'<small>Class subjects: '+h(configured.join(', '))+'</small>':'')
+    }).join('')+
     '<h3>3 · Weekly timetable</h3><p>Example: Monday · 09:00 – 09:45 · 2-A · English. Edit any period directly.</p><div id="periods"></div><button type="button" id="addPeriod">+ Add period</button><h3>Weekly preview</h3><div id="weekly"></div><label>Notes and previous timetable (excluded from conflict checks)<textarea name="notes" placeholder="Optional notes">'+h(t.notes??t.schedule)+'</textarea></label>',t.key?'Save profile':'Create profile')+button('cancel','Cancel')
     save=async d=>{
      if(!d.full.trim())throw Error('Enter a teacher name.')
      const groups=[],access={}
      admin.classes.forEach((c,i)=>{
-      const subjects=d['group'+i].split(',').map(s=>s.trim()).filter(Boolean)
+      const subjects=uniqueSubjects(d['group'+i].split(','))
       if(!subjects.length)return
+      const configured=classSubjects(admin.classes,c.name)
+      const previous=t.groups?.find(group=>group.id===c.id)?.subjects||[]
+      const unknown=subjects.find(subject=>!configured.includes(subject)&&!previous.includes(subject))
+      if(configured.length&&unknown)throw Error(c.name+' · '+c.section+': choose the subject spelling from the class list ('+unknown+').')
       groups.push({id:c.id,name:c.name,section:c.section,label:c.name+' · '+c.section,subjects})
       ;(access[c.name]??={})[c.section]=true
      })
@@ -183,8 +192,10 @@ export function teacherPortal(root,admin){
       return [{id:s.key,v}]
      })
      if(!marks.length)throw Error('Enter a score.')
-     const year=(await read('school_academic_year','current'))?.value||day().slice(0,4)+'-'+(+day().slice(0,4)+1)
-     await entry('Marks',{year,date:day(),group:g.id,subject:d.subject,exam:d.exam,maximum:+d.maximum,marks,details:[year,g.label,examinations[d.exam],d.subject,...marks.map(m=>label(roster.find(s=>s.key===m.id))+' '+m.v+'/'+d.maximum)].join(' · ')})
+     const savedYear=(await read('school_academic_year','current'))?.value
+     const year=normalizeSchoolAcademicYear(savedYear||currentAcademicYear())
+     if(!year)throw Error('Ask your administrator to save a valid academic year before submitting marks.')
+     await entry('Marks',{year,date:day(),group:g.id,subject:d.subject,exam:d.exam,maximum:+d.maximum,marks,details:[formatAcademicYear(year),g.label,examinations[d.exam],d.subject,...marks.map(m=>label(roster.find(s=>s.key===m.id))+' '+m.v+'/'+d.maximum)].join(' · ')})
     }
    }else{
     const monthlyView=page==='Monthly report'
@@ -293,8 +304,10 @@ async function review(r,approve,admin){
    if(r.kind==='Marks'){
     const g=t.groups.find(x=>x.id===r.group)
     if(!g?.subjects.includes(r.subject)||!Object.hasOwn(examinations,r.exam)||!(r.maximum>0&&Number.isFinite(r.maximum))||!r.marks.length||r.marks.length>450)throw Error('Check subjects and marks.')
-    const year=admin.year
-    if(r.year!==year&&r.year!==year.slice(0,5)+year.slice(-2))throw Error('Switch to the matching academic year first.')
+    const year=normalizeSchoolAcademicYear(admin.year)
+    const requestYear=normalizeSchoolAcademicYear(current.year)
+    if(!requestYear)throw Error('This marks request has no valid academic year.')
+    if(year!==requestYear)throw Error('This request is for '+formatAcademicYear(requestYear)+'. Switch to that academic year before approving.')
     const changes=[],summary=[]
     for(const m of r.marks){
      const s=await check(m.id)
@@ -309,7 +322,7 @@ async function review(r,approve,admin){
      summary.push(s.name+' · '+m.v+'/'+r.maximum)
      changes.push([a,{...old,marks,passMark,remarks:old.remarks||'',calculation:admin.calculateReport(marks,passMark),academicYear:year,examId:r.exam,studentId:m.id,attendancePeriodId:year+'_'+r.exam,version:crypto.randomUUID(),updatedAt:serverTimestamp()}])
     }
-    if(!confirm('Publish or replace '+r.subject+' · '+examinations[r.exam]+' · '+year+'?\n'+summary.join('\n')))throw Error('Cancelled')
+    if(!confirm('Publish or replace '+r.subject+' · '+examinations[r.exam]+' · '+formatAcademicYear(year)+'?\n'+summary.join('\n')))throw Error('Cancelled')
     changes.forEach(([a,data])=>tx.set(a,data))
    }
   }
@@ -438,8 +451,8 @@ function decorate(root,me,groups,entries,page,button){
  account.onfocusout=ev=>{if(ev.relatedTarget&&!account.contains(ev.relatedTarget))account.open=false}
 
  read('school_academic_year','current').then(r=>{
-  const m=String(r?.value||'').match(/^(\d{4})-(?:\d{2})?(\d{2})$/)
-  if(m)bar.querySelector('.year').textContent='Academic year '+m[1]+'–'+m[2]
+  const session=normalizeSchoolAcademicYear(r?.value)
+  if(session)bar.querySelector('.year').textContent='Academic year '+formatAcademicYear(session)
  }).catch(()=>{})
  nav.querySelector('[data-task=Timetable]').after(nav.querySelector('[data-task=Calendar]'))
  nav.querySelectorAll('button')[7].insertAdjacentHTML('beforebegin','<small>Personal</small>')

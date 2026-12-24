@@ -40,14 +40,23 @@ function recordsForCloud(key, value) {
   return Array.isArray(value) ? value : []
 }
 
-export async function loadSchoolData() {
+async function loadCollection(key, isCurrent = () => true) {
+  const snapshot = await getDocs(collection(db, key))
+  const current = new Map(snapshot.docs.map(item => [item.id, item.data()]))
+  if (isCurrent()) cache.set(key, snapshotOf(current))
+  return current
+}
+
+export async function loadSchoolCollection(key, isCurrent) {
+  return Array.from((await loadCollection(key, isCurrent)).values())
+}
+
+export async function loadSchoolData(isCurrent) {
   const result = {}
-  // Daily rolls come from the selected date listener. Full backups query Firestore independently.
-  const keys=[...Object.keys(COLLECTIONS).filter(k=>k!=='school_attendance'),'school_branding','school_academic_year']
-  const snapshots=await Promise.all(keys.map(key=>getDocs(collection(db,key))))
-  snapshots.forEach((snapshot,i)=>{
-    const key=keys[i], current=new Map(snapshot.docs.map(item=>[item.id,item.data()]))
-    cache.set(key,snapshotOf(current))
+  const keys = ['school_students', 'school_classes', 'school_branding', 'school_academic_year']
+  const collections = await Promise.all(keys.map(key => loadCollection(key, isCurrent)))
+  collections.forEach((current, i)=>{
+    const key = keys[i]
     if(key==='school_branding')result.branding=current.get('current')||{}
     else if(key==='school_academic_year')result.academicYear=current.get('current')?.value||''
     else result[key.slice(7)]=Array.from(current.values())
@@ -95,24 +104,51 @@ export function saveSchoolData(key, value) {
 }
 
 // Counter is outside the student collection and is never deleted with a student.
-export async function assignStudentCode(record, minimum = 0, existing = false) {
-  const ref = doc(db, 'school_students', String(record.id))
+async function assignStudentCodes(records, minimum, existing, isCurrent = () => true) {
+  const refs = records.map(record => doc(db, 'school_students', String(record.id)))
   const counter = doc(db, 'school_metadata', 'student_sequence')
   const saved = await runTransaction(db, async tx => {
-    const current = await tx.get(ref)
-    const sequence = await tx.get(counter)
-    if (current.exists() && current.data().studentCode) return current.data()
-    if (existing && !current.exists()) throw Error('Student no longer exists. Reload the application.')
-    const last = Math.max(Number(sequence.data()?.last || 0), minimum)
-    if (!Number.isSafeInteger(last) || last < 0 || last >= 999999999) throw Error('Invalid student sequence')
-    const next = last + 1
-    const result = {...(current.exists() ? current.data() : record), studentCode: 'KEA-' + String(next).padStart(6, '0')}
-    tx.set(counter, {last: next})
-    tx.set(ref, result)
+    const [sequence, ...current] = await Promise.all([tx.get(counter), ...refs.map(ref => tx.get(ref))])
+    if (!isCurrent()) return []
+    const start = Math.max(Number(sequence.data()?.last || 0), minimum)
+    let last = start
+    const result = current.map((snapshot, index) => {
+      const live = snapshot.data()
+      if (live?.studentCode || (existing && !live)) return live
+      if (!Number.isSafeInteger(last) || last < 0 || last >= 999999999) throw Error('Invalid student sequence')
+      const student = { ...(live || records[index]), studentCode: 'KEA-' + String(++last).padStart(6, '0') }
+      tx.set(refs[index], student)
+      return student
+    })
+    if (last > start) tx.set(counter, { last })
     return result
   })
-  cache.get('school_students')?.set(String(saved.id), JSON.stringify(saved))
+  if (isCurrent()) {
+    const known = cache.get('school_students')
+    saved.forEach((student, index) => {
+      const id = String(records[index].id)
+      if (student) known?.set(id, JSON.stringify(student))
+      else known?.delete(id)
+    })
+  }
   return saved
+}
+
+export async function assignStudentCode(record, minimum = 0) {
+  const [saved] = await assignStudentCodes([record], minimum, false)
+  return saved
+}
+
+export async function assignMissingStudentCodes(students, minimum, isCurrent) {
+  const missing = students.filter(student => !student.studentCode)
+  if (!missing.length) return students
+  const updated = new Map()
+  for (let start = 0; start < missing.length && isCurrent(); start += 100) {
+    const chunk = missing.slice(start, start + 100)
+    const saved = await assignStudentCodes(chunk, minimum, true, isCurrent)
+    saved.forEach((student, index) => updated.set(chunk[index].id, student))
+  }
+  return students.map(student => updated.has(student.id) ? updated.get(student.id) : student).filter(Boolean)
 }
 
 export async function freshAttendance(){
