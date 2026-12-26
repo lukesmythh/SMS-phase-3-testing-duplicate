@@ -1,0 +1,6 @@
+.student-id-dialog{margin:auto;width:min(95vw,510px);max-width:none;max-height:94dvh;padding:16px;border:1px solid #d8e1ee;border-radius:12px;color:#17263b;overflow:auto}
+.student-id-dialog::backdrop{background:#0f172a80}
+.student-id-dialog>header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.student-id-dialog input{margin:6px 0}
+.student-id-dialog iframe{display:block;width:100%;height:355px;border:0}
+.student-id-dialog [role=status]{margin:8px 0;color:#53637a;font-size:13px}

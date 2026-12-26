@@ -18,7 +18,7 @@ const options=(list,v)=>list.map(x=>`<option ${x===v?'selected':''}>${h(x)}</opt
 const day=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'})
 const statuses=['Present','Absent','Late']
 const table=(heads,body)=>`<div class="tscroll"><table><thead><tr>${heads.map(x=>`<th>${h(x)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${heads.length}">No records yet.</td></tr>`}</tbody></table></div>`
-async function createAccount(email,password){
+export async function createAccount(email,password){
  const secondary=initializeApp(app.options,crypto.randomUUID())
  try{
   const a=initializeAuth(secondary,{persistence:inMemoryPersistence})

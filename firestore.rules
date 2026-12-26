@@ -7,6 +7,11 @@ service cloud.firestore {
   function active(){return signed() && teacher().active == true;}
   function assigned(s){return active() && teacher().access[s.className][s.section] == true;}
   function student(id){return get(/databases/$(database)/documents/school_students/$(id)).data;}
+  function linkedParent(studentId) {
+    let account = get(/databases/$(database)/documents/school_parent_accounts/$(request.auth.uid));
+    return account.data.active == true && studentId in account.data.childIds
+      && exists(/databases/$(database)/documents/school_students/$(studentId));
+  }
   match /school_admins/{id} {
     allow get: if signed() && request.auth.uid == id;
   }
@@ -14,6 +19,12 @@ service cloud.firestore {
     allow read,write: if name != 'school_admins' && admin();
   }
   match /school_teachers/{id} {allow get: if signed() && request.auth.uid == id;}
+  match /school_parent_accounts/{uid} {
+    allow get: if signed() && request.auth.uid == uid;
+  }
+  match /school_parent_views/{id} {
+    allow get: if signed() && linkedParent(id);
+  }
   match /school_academic_year/current {allow get: if active();}
   match /school_calendar/{id} { allow read: if active(); }
   match /school_students/{id} {allow read: if assigned(resource.data);}

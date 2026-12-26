@@ -1,0 +1,18 @@
+.parent-portal{max-width:1050px;margin:auto;padding:clamp(14px,4vw,40px);min-height:100dvh;color:#17263b}
+.parent-header,.parent-header>div,.parent-selector{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.parent-header{justify-content:space-between;margin-bottom:24px}
+.parent-header img{width:52px;height:52px;object-fit:contain}
+.parent-header small,#parentPublished{color:#53637a}
+.parent-header h1{margin:0;font-size:clamp(23px,4vw,33px)}
+.parent-panel{padding:clamp(14px,3vw,26px);background:white;border:1px solid #d8e1ee;border-radius:14px}
+.parent-panel nav{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+.parent-panel nav button[aria-pressed=true]{color:#fff;background:#143b65}
+.parent-panel h2,.parent-panel h3{margin:12px 0}
+.parent-selector select{width:auto;max-width:100%}
+.parent-scroll{overflow:auto}
+.parent-scroll table{width:100%;min-width:330px;text-align:left}
+.parent-scroll td,.parent-scroll th{padding:9px;border-bottom:1px solid #dce4ee;white-space:pre-wrap;overflow-wrap:anywhere}
+.parent-admin-form{display:grid;gap:8px;max-width:670px;margin-bottom:20px}
+.parent-admin-form select[multiple]{min-height:150px}
+.parent-admin-form fieldset{padding:8px 12px;border:1px solid #d8e1ee}
+.parent-admin-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}

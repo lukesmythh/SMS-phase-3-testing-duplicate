@@ -38,6 +38,8 @@ function watchRoll(){
  },err=>{console.error(err);const n=document.querySelector('#rollNotice')||document.querySelector('#dailyCount');if(n)n.textContent='Attendance sync failed. Reload to retry.'})
 }
 import { teacherPortal, adminUser, staffList } from './teachers.js'
+import { readParentAccount } from './parentData.js'
+import { bloodGroups, openStudentIdCard } from './studentIdCard.js'
 import { uniqueSubjects } from './subjects.js'
 let teacherCount = 0
 import { downloadCloudBackup, validateCloudBackup, restoreCloudBackup } from './schoolBackup.js'
@@ -178,7 +180,7 @@ function showLogin() {
         </form>
 
         <div class="secure-note">
-          🔒 Secure Staff & Administrator Access
+          Access for administrators, teachers and parents
         </div>
 
         <div class="developer-credit">
@@ -285,6 +287,7 @@ function navigation(active) {
     ['students', '👨‍🎓 Students'],
     ['classes', '🏫 Classes'],
     ['teachers', 'Teachers'],
+    ['parents', 'Parents'],
     ['attendance', '📅 Attendance'],
     ['calendar','Calendar'],
     ['exam-attendance', '📅 Exam Attendance'],
@@ -464,6 +467,9 @@ function showStudents() {
             <label>Date of Birth</label>
             <input type="date" name="dob">
 
+            <label>Blood Group</label>
+            <select name="bloodGroup"><option value="">Not recorded</option>${bloodGroups.map(group => `<option>${group}</option>`).join('')}</select>
+
             <label for="studentFatherName">Father's Name</label>
             <input id="studentFatherName" name="fatherName">
 
@@ -527,6 +533,7 @@ function renderStudentTable(search = '',pageNo=0) {
             <td>${escapeHTML(s.phone || '-')}</td>
             <td class="actions">
               <button class="edit-btn" data-edit-student="${escapeHTML(s.id)}">Edit</button>
+              <button type="button" class="edit-btn" data-id-card="${escapeHTML(s.id)}">Print ID</button>
               <button class="delete-btn" data-delete-student="${escapeHTML(s.id)}">Delete</button>
             </td>
           </tr>
@@ -1198,6 +1205,16 @@ app.addEventListener('click', async event => {
     if(page==='new-student'){showStudents();openStudentModal()}
     else if (page === 'dashboard') showDashboard()
     else if (page === 'students') showStudents()
+    else if (page === 'parents') {
+      layout('parents','Parent Portal','Manage guardian logins and publish student information','<section class="panel" id="parentAdminPanel">Loading parents…</section>')
+      const panel = document.querySelector('#parentAdminPanel')
+      import('./parentAdmin.js').then(({ mountParentAdmin }) => {
+        if (panel.isConnected) return mountParentAdmin(panel, students, classes)
+      }).catch(error => {
+        console.error(error)
+        if (panel.isConnected) panel.textContent = 'Could not open Parents. Reopen this page to try again.'
+      })
+    }
     else if (page === 'classes') showClasses()
     else if (page === 'attendance') {
       try { showAttendance() } catch(e){ alert(e.message) }
@@ -1384,6 +1401,13 @@ app.addEventListener('click', async event => {
   if (editStudent) {
     const record = students.find(s => s.id === editStudent.dataset.editStudent)
     if (record) openStudentModal(record)
+  }
+
+  const idCard = event.target.closest('[data-id-card]')
+  if (idCard && cloudReady) {
+    const student = students.find(row => String(row.id) === idCard.dataset.idCard)
+    if (student && !student.studentCode) return alert('A student ID has not been assigned. Reload the student list and try again.')
+    if (student) openStudentIdCard(student, branding, document.querySelector('#studentTable'))
   }
 
   const deleteStudent = event.target.closest('[data-delete-student]')
@@ -1703,6 +1727,18 @@ watchLogin(async (user) => {
       const administrator=await adminUser(user)
       if(getAuth().currentUser?.uid!==user.uid)return
       if (!administrator) {
+        const parent = await readParentAccount(user.uid).catch(error => {
+          // Existing teacher sign-in also works while the parent rules are being rolled out.
+          if (error.code !== 'permission-denied') throw error
+          return null
+        })
+        if (getAuth().currentUser?.uid !== user.uid) return
+        if (parent) {
+          const { mountParentPortal } = await import('./parentPortal.js')
+          if (getAuth().currentUser?.uid !== user.uid) return
+          app.innerHTML = '<div id="parentPortal"></div>'
+          return await mountParentPortal(document.querySelector('#parentPortal'), user.uid)
+        }
         app.innerHTML='<div id="staff"></div>'
         return teacherPortal(document.querySelector('#staff'))
       }

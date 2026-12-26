@@ -3,8 +3,9 @@ import {validate as validateEvent} from './calendarDays.js'
 import { db } from './firebase.js'
 
 const extra = ['school_teachers','staff_entries']
+const parentCollections = ['school_parent_accounts','school_parent_views']
 const collections = [
-  ...extra,'school_calendar',
+  ...extra,...parentCollections,'school_calendar',
   'school_students', 'school_classes', 'school_attendance', 'school_fees',
   'school_reports', 'school_promotions', 'school_branding', 'school_academic_year',
   'school_exam_results', 'school_exam_attendance', 'school_exam_report_notes',
@@ -46,6 +47,7 @@ export function validateCloudBackup(backup) {
   if (!isRecord(backup) || Object.keys(backup).some(k=>!collections.includes(k))) throw invalid()
   const legacy=extra.every(k=>!Object.hasOwn(backup,k))
   return new Map(collections.map(name => {
+    if(parentCollections.includes(name)&&!Object.hasOwn(backup,name))return [name,null]
     if(name==='school_calendar'&&!Object.hasOwn(backup,name))return [name,null]
     if(legacy && extra.includes(name)) return [name,null]
     if (!Object.hasOwn(backup, name) || !Array.isArray(backup[name])) throw invalid()
